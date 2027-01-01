@@ -582,8 +582,8 @@ void renderIslandPage(np::RenderContext& np) {
         .gm-sub  { font-size: 0.72rem; color: var(--cozy-muted); display: flex; align-items: center; gap: 6px; margin-top: 2px; font-weight: 600; }
         .gm-tiles {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 8px;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 6px;
         }
         .gm-tile {
             display: flex;
@@ -1049,7 +1049,7 @@ void renderIslandPage(np::RenderContext& np) {
         <div class="gm-tiles">
             <button type="button" class="gm-tile" id="wardrobeBtn">
                 <span class="gm-tile-ico">&#128085;</span>
-                <span class="gm-tile-lbl">Wardrobe</span>
+                <span class="gm-tile-lbl">Style</span>
                 <kbd class="gm-kbd">E</kbd>
             </button>
             <button type="button" class="gm-tile" id="faceWheelBtn">
@@ -1057,9 +1057,14 @@ void renderIslandPage(np::RenderContext& np) {
                 <span class="gm-tile-lbl">Face</span>
                 <kbd class="gm-kbd">G</kbd>
             </button>
+            <button type="button" class="gm-tile" id="gamesOpenBtn">
+                <span class="gm-tile-ico">&#127918;</span>
+                <span class="gm-tile-lbl">Games</span>
+                <kbd class="gm-kbd">UNO</kbd>
+            </button>
             <button type="button" class="gm-tile" id="camToggleBtn">
                 <span class="gm-tile-ico">&#128247;</span>
-                <span class="gm-tile-lbl" id="camTileLbl">3rd Cam</span>
+                <span class="gm-tile-lbl" id="camTileLbl">3rd</span>
                 <kbd class="gm-kbd">V</kbd>
             </button>
         </div>
@@ -1184,7 +1189,8 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=11';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=12';
+        import { createTableGamesController } from '/game/table_games.js?v=2';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {
@@ -1240,10 +1246,17 @@ void renderIslandPage(np::RenderContext& np) {
         const wdSaveBtn = document.getElementById('wdSaveBtn');
         const timeToggleBtn = document.getElementById('timeToggleBtn');
         const camToggleBtn = document.getElementById('camToggleBtn');
+        const gamesOpenBtn = document.getElementById('gamesOpenBtn');
         const logoutBtn = document.getElementById('logoutBtn');
         const interactPrompt = document.getElementById('interactPrompt');
         const loadingOverlay = document.getElementById('loadingOverlay');
         const toastMsg = document.getElementById('toastMsg');
+
+        const tableGames = createTableGamesController({ showToast });
+        gamesOpenBtn.addEventListener('click', () => {
+            toggleGameMenu(false);
+            tableGames.openPicker();
+        });
 
         // --- Mobile Controls & Rearrangeable Layout Editor ---
         const MOBILE_LAYOUT_KEY = 'tidehop_mobile_layout_v1';
@@ -1946,6 +1959,7 @@ void renderIslandPage(np::RenderContext& np) {
         window.addEventListener('keydown', (e) => {
             if (e.code === 'Escape') {
                 if (mobileEditMode) exitLayoutEditMode();
+                else if (tableGames.isOpen()) tableGames.closePicker();
                 else if (!faceWheelOverlay.classList.contains('hidden')) closeFaceWheel();
                 else if (!wardrobeDrawer.classList.contains('hidden')) closeWardrobe(true);
                 else if (currentUser) toggleGameMenu();
@@ -2073,6 +2087,7 @@ void renderIslandPage(np::RenderContext& np) {
                 gameInstance.destroy();
                 gameInstance = null;
             }
+            tableGames.stop();
 
             gameInstance = startIsland3D(document.getElementById('canvasMount'), user, {
                 onLoaded() {
@@ -2109,9 +2124,11 @@ void renderIslandPage(np::RenderContext& np) {
                 },
                 onOpenWardrobe: openWardrobe,
                 onToggleFaceWheel: toggleFaceWheel,
+                onSeatChange: (seat) => tableGames.setSeat(seat),
                 onRoomUpdate: updateRoomUI,
                 onToast: showToast
             });
+            tableGames.start(user);
         }
 
         function showAuth() {
@@ -2130,6 +2147,7 @@ void renderIslandPage(np::RenderContext& np) {
                 gameInstance.destroy();
                 gameInstance = null;
             }
+            tableGames.stop();
             document.getElementById('canvasMount').innerHTML = '';
             authShell.classList.remove('hidden');
             interactPrompt.classList.add('hidden');

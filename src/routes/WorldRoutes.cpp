@@ -1,4 +1,5 @@
 #include "routes/WorldRoutes.hpp"
+#include "backend/TableGameManager.hpp"
 #include "backend/UserAuthService.hpp"
 #include "backend/WorldRoomManager.hpp"
 #include "novacpp/fetch.hpp"
@@ -118,6 +119,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
         auto user = imagica::UserAuthService::getSessionUser(token);
         if (user.has_value()) {
+            imagica::TableGameManager::leaveAllForUser(user->id);
             imagica::WorldRoomManager::leaveCurrentRoom(user->id);
         }
         return np::JsonResponse::ok(R"({"ok":true})");

@@ -1156,6 +1156,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             if (partial.jump && !virtualInput.jump && player.seatedAt) {
                 player.seatedAt = null;
                 player.velY = 5.5;
+                notifySeatChange();
             }
             virtualInput.jump = partial.jump;
         }
@@ -1174,10 +1175,20 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         return null;
     }
 
+    let lastNotifiedSeatId = '';
+    function notifySeatChange() {
+        const sid = player.seatedAt ? player.seatedAt.id : '';
+        if (sid !== lastNotifiedSeatId) {
+            lastNotifiedSeatId = sid;
+            if (callbacks.onSeatChange) callbacks.onSeatChange(player.seatedAt || null);
+        }
+    }
+
     function handleInteract() {
         if (player.seatedAt) {
             player.seatedAt = null;
             player.pos.y += 0.2;
+            notifySeatChange();
             if (callbacks.onToast) callbacks.onToast('Stood up');
             return;
         }
@@ -1190,6 +1201,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             }
             player.seatedAt = nearestInteractable;
             player.velY = 0;
+            notifySeatChange();
             if (callbacks.onToast) callbacks.onToast('Relaxing — press WASD, E, or Space to stand up');
         } else if (nearestInteractable.type === 'wardrobe') {
             if (callbacks.onOpenWardrobe) callbacks.onOpenWardrobe();
@@ -1229,6 +1241,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         } else if (e.code === 'Space' && player.seatedAt) {
             player.seatedAt = null;
             player.velY = 5.5;
+            notifySeatChange();
         }
     }
     function onKeyUp(e) { keys[e.code] = false; }
@@ -1621,6 +1634,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         // Pressing WASD or pushing joystick while seated smoothly stands you up!
         if (player.seatedAt && (Math.hypot(moveX, moveZ) > 0.25)) {
             player.seatedAt = null;
+            notifySeatChange();
         }
 
         let isMoving = false;
@@ -1790,6 +1804,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             if (occ && user && user.id > occ.id) {
                 player.seatedAt = null;
                 player.pos.y += 0.2;
+                notifySeatChange();
                 if (callbacks.onToast) callbacks.onToast(occ.name + ' grabbed that seat first!');
             }
         }
