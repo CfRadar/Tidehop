@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=16';
-import { createTableGames3D } from '/game/table_games_3d.js?v=3';
+import { createTableGames3D } from '/game/table_games_3d.js?v=4';
 
 export { AVATAR_CATALOG, FACE_EXPRESSIONS };
 

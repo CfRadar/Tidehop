@@ -162,8 +162,13 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction, onAimChan
                     topY = hits[0].point.y + 0.008;
                 }
             }
+            // Compute table orientation so upright boards (Connect 4!) & rows face straight toward Seat 0 & Seat 1!
+            let boardYaw = 0;
+            if (list.length > 0) {
+                boardYaw = Math.atan2(list[0].pos.x - ax, list[0].pos.z - az);
+            }
             const scale = tid.includes('6p') ? 1.45 : (tid.includes('4p') ? 1.28 : 1.18);
-            tableAnchors.set(tid, { x: ax, y: topY, z: az, scale });
+            tableAnchors.set(tid, { x: ax, y: topY, z: az, yaw: boardYaw, scale });
         }
         orderedTableIds = Array.from(tableAnchors.keys());
         rebuildAll3DBoards();
@@ -223,6 +228,7 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction, onAimChan
 
         const grp = new THREE.Group();
         grp.position.set(anchor.x, anchor.y, anchor.z);
+        grp.rotation.y = anchor.yaw || 0;
         grp.scale.setScalar(anchor.scale);
         const hitboxes = [];
         const st = g.state3d || {};
@@ -614,7 +620,7 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction, onAimChan
                 hit.object.getWorldPosition(_aimWorldPos);
                 hoverRing.visible = true;
                 if (ud.type === 'c4') {
-                    hoverRing.rotation.set(0, 0, 0);
+                    hoverRing.rotation.set(0, entry.group.rotation.y, 0);
                     hoverRing.position.set(_aimWorldPos.x, _aimWorldPos.y + 0.42, _aimWorldPos.z);
                     hoverRing.scale.setScalar(0.85);
                 } else {
