@@ -43,6 +43,13 @@ struct AuthResult {
     UserProfile user;
 };
 
+struct SessionIdentity {
+    int64_t id = 0;
+    std::string username;
+    std::string displayName;
+    std::string role = "player";
+};
+
 class UserAuthService {
 public:
     static AuthResult registerAccount(const std::string& username,
@@ -53,6 +60,9 @@ public:
                                    const std::string& password);
 
     static std::optional<UserProfile> getSessionUser(const std::string& token);
+
+    // Ultra-fast RAM-cached session check (0 DB calls on hot multiplayer tick!)
+    static std::optional<SessionIdentity> getSessionIdentityFast(const std::string& token);
 
     static void logoutSession(const std::string& token);
 

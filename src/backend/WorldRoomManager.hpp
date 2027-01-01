@@ -11,6 +11,8 @@ struct PlayerMotionState {
     double x = 0.0;
     double y = 0.2;
     double z = 8.5;
+    double vx = 0.0;
+    double vz = 0.0;
     double yaw = 0.0;
     double velY = 0.0;
     double lookYaw = 0.0;

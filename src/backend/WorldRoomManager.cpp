@@ -412,6 +412,7 @@ std::string WorldRoomManager::serializeRoomSnapshot(int64_t viewerUserId, uint64
             << "\"displayName\":\"" << np::escapeJsonString(rp.displayName) << "\","
             << "\"role\":\"" << np::escapeJsonString(effRole) << "\","
             << "\"x\":" << m.x << ",\"y\":" << m.y << ",\"z\":" << m.z << ","
+            << "\"vx\":" << m.vx << ",\"vz\":" << m.vz << ","
             << "\"yaw\":" << m.yaw << ",\"velY\":" << m.velY << ","
             << "\"lookYaw\":" << m.lookYaw << ",\"lookPitch\":" << m.lookPitch << ","
             << "\"mv\":" << (m.isMoving ? "true" : "false") << ","

@@ -911,7 +911,7 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=7';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=8';
 
         let mode = 'login';
         let gameInstance = null;

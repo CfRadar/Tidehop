@@ -6,13 +6,24 @@
 #include <cctype>
 #include <cstdint>
 #include <iomanip>
+#include <mutex>
 #include <random>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 namespace imagica {
 
 namespace {
+
+struct CachedSession {
+    SessionIdentity identity;
+    int64_t expiresAt = 0;
+    int64_t cachedAt = 0;
+};
+
+std::mutex g_sessionCacheMutex;
+std::unordered_map<std::string, CachedSession> g_sessionCache;
 
 // Compact RFC 6234 SHA-256 (zero external deps)
 std::string sha256Hex(const std::string& input) {
@@ -379,11 +390,42 @@ std::optional<UserProfile> UserAuthService::getSessionUser(const std::string& to
     }
 
     int64_t userId = std::stoll(r.at("id"));
-    return loadFullProfile(userId, r.at("username"), r.at("display_name"));
+    auto prof = loadFullProfile(userId, r.at("username"), r.at("display_name"));
+    {
+        std::lock_guard<std::mutex> lock(g_sessionCacheMutex);
+        CachedSession cs;
+        cs.identity = { prof.id, prof.username, prof.displayName, prof.role };
+        cs.expiresAt = expiresAt;
+        cs.cachedAt = now;
+        g_sessionCache[token] = std::move(cs);
+    }
+    return prof;
+}
+
+std::optional<SessionIdentity> UserAuthService::getSessionIdentityFast(const std::string& token) {
+    if (token.empty()) return std::nullopt;
+    const int64_t now = nowEpoch();
+    {
+        std::lock_guard<std::mutex> lock(g_sessionCacheMutex);
+        auto it = g_sessionCache.find(token);
+        if (it != g_sessionCache.end()) {
+            if (it->second.expiresAt > now && (now - it->second.cachedAt) < 120) {
+                return it->second.identity;
+            }
+            g_sessionCache.erase(it);
+        }
+    }
+    auto full = getSessionUser(token);
+    if (!full.has_value()) return std::nullopt;
+    return SessionIdentity{ full->id, full->username, full->displayName, full->role };
 }
 
 void UserAuthService::logoutSession(const std::string& token) {
     if (token.empty()) return;
+    {
+        std::lock_guard<std::mutex> lock(g_sessionCacheMutex);
+        g_sessionCache.erase(token);
+    }
     DbStore::execute("DELETE FROM sessions WHERE token = ?;", { SqlParam::text(token) });
 }
 

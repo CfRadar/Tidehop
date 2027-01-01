@@ -644,17 +644,30 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         return sp;
     }
 
+    const _interpPos = new THREE.Vector3();
+
     function applyRemoteSnapshot(playersList) {
+        const nowMs = performance.now();
         const seen = new Set();
         for (let i = 0; i < playersList.length; i++) {
             const p = playersList[i];
             seen.add(p.id);
             const avKey = JSON.stringify(p.avatar || {}) + '|' + (p.role || 'player');
+            const snapEntry = {
+                t: nowMs,
+                x: p.x || 0,
+                y: p.y || 0.2,
+                z: p.z || 8.5,
+                vx: p.vx || 0,
+                vz: p.vz || 0,
+                yaw: p.yaw || 0,
+                state: p
+            };
             let rp = remotePlayers.get(p.id);
             if (!rp) {
                 const rig = createCharacterRig(p.avatar || {});
-                rig.group.position.set(p.x || 0, p.y || 0.2, p.z || 8.5);
-                rig.group.rotation.y = p.yaw || 0;
+                rig.group.position.set(snapEntry.x, snapEntry.y, snapEntry.z);
+                rig.group.rotation.y = snapEntry.yaw;
                 const tag = createNametagSprite(p.displayName || p.username, p.role || 'player');
                 rig.group.add(tag);
                 scene.add(rig.group);
@@ -664,15 +677,21 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     role: p.role || 'player',
                     displayName: p.displayName || p.username,
                     avatarKey: avKey,
-                    targetPos: new THREE.Vector3(p.x || 0, p.y || 0.2, p.z || 8.5),
-                    targetYaw: p.yaw || 0,
+                    snapshots: [snapEntry],
                     walkPhase: 0,
                     state: p
                 };
                 remotePlayers.set(p.id, rp);
             } else {
-                rp.targetPos.set(p.x || 0, p.y || 0.2, p.z || 8.5);
-                rp.targetYaw = p.yaw || 0;
+                const buf = rp.snapshots;
+                const last = buf[buf.length - 1];
+                // Only append if newer than previous sample (avoids duplicate SSE + POST same-ms entries)
+                if (!last || (nowMs - last.t) >= 12) {
+                    buf.push(snapEntry);
+                    if (buf.length > 10) buf.shift();
+                } else {
+                    buf[buf.length - 1] = snapEntry;
+                }
                 rp.state = p;
                 if (rp.avatarKey !== avKey) {
                     rp.avatarKey = avKey;
@@ -1659,9 +1678,14 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             } else callbacks.onPromptChange('');
         }
 
-        // --- Sync Local Motion (~15 Hz) & Smoothly Animate Remote Players ---
+        // --- Sync Local Motion (20 Hz with Velocity) & Smoothly Interpolate Remote Players ---
+        const localVx = (player.pos.x - (player._prevX ?? player.pos.x)) / Math.max(dt, 0.004);
+        const localVz = (player.pos.z - (player._prevZ ?? player.pos.z)) / Math.max(dt, 0.004);
+        player._prevX = player.pos.x;
+        player._prevZ = player.pos.z;
+
         mpSyncTimer += dt;
-        if (mpSyncTimer >= 0.070 && !mpInFlight) {
+        if (mpSyncTimer >= 0.050 && !mpInFlight) {
             mpSyncTimer = 0;
             mpInFlight = true;
             fetch('/api/world/state', {
@@ -1671,6 +1695,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     x: +player.pos.x.toFixed(3),
                     y: +player.pos.y.toFixed(3),
                     z: +player.pos.z.toFixed(3),
+                    vx: +localVx.toFixed(2),
+                    vz: +localVz.toFixed(2),
                     yaw: +player.yaw.toFixed(3),
                     velY: +player.velY.toFixed(2),
                     lookYaw: +lookRelYaw.toFixed(3),
@@ -1695,13 +1721,65 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             }).catch(() => {}).finally(() => { mpInFlight = false; });
         }
 
-        // Interpolate & animate all remote players in the room!
+        // Buffered Snapshot Interpolation (110ms jitter buffer) + Damped Velocity Dead-Reckoning!
+        const renderT = performance.now() - 110;
+        const posSmooth = 1.0 - Math.exp(-18.0 * dt);
+        const yawSmooth = 1.0 - Math.exp(-16.0 * dt);
+
         for (const rp of remotePlayers.values()) {
-            rp.rig.group.position.lerp(rp.targetPos, Math.min(1, dt * 14));
-            let dy = rp.targetYaw - rp.rig.group.rotation.y;
+            const buf = rp.snapshots;
+            if (!buf || buf.length === 0) continue;
+
+            // Prune snapshots older than 500ms (always keep at least 2 for interpolation)
+            while (buf.length > 2 && buf[1].t <= renderT) {
+                buf.shift();
+            }
+
+            let targetYaw = buf[buf.length - 1].yaw;
+            if (buf.length >= 2 && renderT >= buf[0].t && renderT <= buf[buf.length - 1].t) {
+                // Find bracketing snapshots [a, b]
+                let a = buf[0], b = buf[1];
+                for (let k = 0; k < buf.length - 1; k++) {
+                    if (buf[k].t <= renderT && buf[k + 1].t >= renderT) {
+                        a = buf[k]; b = buf[k + 1];
+                        break;
+                    }
+                }
+                const span = Math.max(1, b.t - a.t);
+                const alpha = Math.max(0, Math.min(1, (renderT - a.t) / span));
+                _interpPos.set(
+                    a.x + (b.x - a.x) * alpha,
+                    a.y + (b.y - a.y) * alpha,
+                    a.z + (b.z - a.z) * alpha
+                );
+                let dyaw = b.yaw - a.yaw;
+                while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+                while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+                targetYaw = a.yaw + dyaw * alpha;
+            } else {
+                // Gentle velocity dead-reckoning if a packet arrives slightly late (max 180ms!)
+                const last = buf[buf.length - 1];
+                const extrapSec = Math.max(0, Math.min(0.18, (renderT - last.t) * 0.001));
+                const dampExtrap = extrapSec * (1.0 - extrapSec * 2.2); // smooth decay
+                _interpPos.set(
+                    last.x + (last.state && last.state.st ? 0 : last.vx * dampExtrap),
+                    last.y,
+                    last.z + (last.state && last.state.st ? 0 : last.vz * dampExtrap)
+                );
+                targetYaw = last.yaw;
+            }
+
+            // Snap on huge teleports (>8m), otherwise buttery frame-rate-independent glide!
+            if (rp.rig.group.position.distanceToSquared(_interpPos) > 64.0) {
+                rp.rig.group.position.copy(_interpPos);
+            } else {
+                rp.rig.group.position.lerp(_interpPos, posSmooth);
+            }
+            let dy = targetYaw - rp.rig.group.rotation.y;
             while (dy > Math.PI) dy -= Math.PI * 2;
             while (dy < -Math.PI) dy += Math.PI * 2;
-            rp.rig.group.rotation.y += dy * Math.min(1, dt * 14);
+            rp.rig.group.rotation.y += dy * yawSmooth;
+
             const st = rp.state || {};
             if (!st.st && st.mv && st.gd) {
                 rp.walkPhase += dt * (st.jg ? 13.5 : 9.2);

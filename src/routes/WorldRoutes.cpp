@@ -123,11 +123,11 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         return np::JsonResponse::ok(R"({"ok":true})");
     });
 
-    // Lightweight ~15Hz movement & animation sync; also returns room snapshot for zero-lag fallback!
+    // Lightweight 20Hz movement & animation sync (0 DB queries via RAM session cache!)
     app.json("/api/world/state", "POST", [](const httplib::Request& req) -> np::JsonResponse {
         std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
-        auto user = imagica::UserAuthService::getSessionUser(token);
-        if (!user.has_value()) {
+        auto ident = imagica::UserAuthService::getSessionIdentityFast(token);
+        if (!ident.has_value()) {
             return np::JsonResponse(R"({"ok":false,"error":"Not signed in."})", 401);
         }
 
@@ -135,6 +135,8 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         m.x         = jsonNum(req.body, "x", 0.0);
         m.y         = jsonNum(req.body, "y", 0.2);
         m.z         = jsonNum(req.body, "z", 8.5);
+        m.vx        = jsonNum(req.body, "vx", 0.0);
+        m.vz        = jsonNum(req.body, "vz", 0.0);
         m.yaw       = jsonNum(req.body, "yaw", 0.0);
         m.velY      = jsonNum(req.body, "velY", 0.0);
         m.lookYaw   = jsonNum(req.body, "lookYaw", 0.0);
@@ -144,29 +146,32 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         m.onGround  = jsonBool(req.body, "gd", true);
         m.inWater   = jsonBool(req.body, "wt", false);
         m.seated    = jsonBool(req.body, "st", false);
-        m.flying    = jsonBool(req.body, "fl", false) && (user->role == "admin");
+        m.flying    = jsonBool(req.body, "fl", false) && (ident->role == "admin");
         m.seatKind  = jsonStr(req.body, "sk");
         m.seatId    = jsonStr(req.body, "sid");
 
-        if (!imagica::WorldRoomManager::updatePlayerState(user->id, m)) {
-            imagica::WorldRoomManager::joinPublicServer(*user);
-            imagica::WorldRoomManager::updatePlayerState(user->id, m);
+        if (!imagica::WorldRoomManager::updatePlayerState(ident->id, m)) {
+            auto fullUser = imagica::UserAuthService::getSessionUser(token);
+            if (fullUser.has_value()) {
+                imagica::WorldRoomManager::joinPublicServer(*fullUser);
+                imagica::WorldRoomManager::updatePlayerState(fullUser->id, m);
+            }
         }
 
         uint64_t ver = 0;
-        return np::JsonResponse::ok(imagica::WorldRoomManager::serializeRoomSnapshot(user->id, ver));
+        return np::JsonResponse::ok(imagica::WorldRoomManager::serializeRoomSnapshot(ident->id, ver));
     });
 
-    // Real-time Server-Sent Events (SSE) stream for live multiplayer presence in current room
+    // Real-time Server-Sent Events (SSE) stream for live 20Hz multiplayer presence in current room
     app.get("/api/world/stream", [](const httplib::Request& req, httplib::Response& res) {
         std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
-        auto user = imagica::UserAuthService::getSessionUser(token);
-        if (!user.has_value()) {
+        auto ident = imagica::UserAuthService::getSessionIdentityFast(token);
+        if (!ident.has_value()) {
             res.status = 401;
             res.set_content(R"({"ok":false,"error":"Not signed in."})", "application/json");
             return;
         }
-        const int64_t uid = user->id;
+        const int64_t uid = ident->id;
 
         res.set_header("Cache-Control", "no-cache");
         res.set_header("Connection", "keep-alive");
@@ -180,7 +185,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
                 while (sink.is_writable()) {
                     uint64_t ver = 0;
                     std::string snap = imagica::WorldRoomManager::serializeRoomSnapshot(uid, ver);
-                    if (ver != lastVer || idleTicks >= 22) {
+                    if (ver != lastVer || idleTicks >= 30) {
                         lastVer = ver;
                         idleTicks = 0;
                         std::string frame = "event: snapshot\ndata: " + snap + "\n\n";
@@ -190,7 +195,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
                     } else {
                         ++idleTicks;
                     }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(66)); // ~15 Hz
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // 20 Hz!
                 }
                 sink.done();
                 return false;
