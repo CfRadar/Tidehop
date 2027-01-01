@@ -1,0 +1,37 @@
+# Build & Compiled Artifacts
+build/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+
+# Dependencies
+node_modules/
+
+# Local Database & Runtime Data
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Secrets & Local Environment
+.env
+.env.local
+.env.*.local
+
+# Scratch & OS Files
+.txt
+*.log
+.DS_Store
+Thumbs.db
+
+# Blender Auto-Backup Files
+*.blend1
+*.blend2
+
+# Editor / IDE
+.vscode/
+.idea/

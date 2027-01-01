@@ -1,0 +1,200 @@
+#include "routes/WorldRoutes.hpp"
+#include "backend/UserAuthService.hpp"
+#include "backend/WorldRoomManager.hpp"
+#include "novacpp/fetch.hpp"
+
+#include <chrono>
+#include <cstdlib>
+#include <sstream>
+#include <string>
+#include <thread>
+
+namespace {
+
+std::string jsonStr(const std::string& body, const std::string& key) {
+    np::FetchResponse tmp;
+    tmp.body = body;
+    return tmp.jsonField(key);
+}
+
+double jsonNum(const std::string& body, const std::string& key, double fallback = 0.0) {
+    std::string needle = "\"" + key + "\"";
+    size_t pos = body.find(needle);
+    if (pos == std::string::npos) return fallback;
+    pos = body.find(':', pos + needle.size());
+    if (pos == std::string::npos) return fallback;
+    ++pos;
+    while (pos < body.size() && (body[pos] == ' ' || body[pos] == '\t')) ++pos;
+    if (pos >= body.size()) return fallback;
+    char* endPtr = nullptr;
+    double v = std::strtod(body.c_str() + pos, &endPtr);
+    return (endPtr && endPtr != body.c_str() + pos) ? v : fallback;
+}
+
+bool jsonBool(const std::string& body, const std::string& key, bool fallback = false) {
+    std::string needle = "\"" + key + "\"";
+    size_t pos = body.find(needle);
+    if (pos == std::string::npos) return fallback;
+    pos = body.find(':', pos + needle.size());
+    if (pos == std::string::npos) return fallback;
+    ++pos;
+    while (pos < body.size() && (body[pos] == ' ' || body[pos] == '\t')) ++pos;
+    if (body.compare(pos, 4, "true") == 0) return true;
+    if (body.compare(pos, 5, "false") == 0) return false;
+    return fallback;
+}
+
+std::string serializeRoomInfoJson(const imagica::RoomInfo& info) {
+    if (!info.ok) {
+        return std::string(R"({"ok":false,"error":")") + np::escapeJsonString(info.error) + "\"}";
+    }
+    std::ostringstream oss;
+    oss << "{"
+        << "\"ok\":true,"
+        << "\"room\":{"
+            << "\"roomId\":\"" << np::escapeJsonString(info.roomId) << "\","
+            << "\"name\":\"" << np::escapeJsonString(info.name) << "\","
+            << "\"code\":\"" << np::escapeJsonString(info.code) << "\","
+            << "\"isPrivate\":" << (info.isPrivate ? "true" : "false") << ","
+            << "\"playerCount\":" << info.playerCount << ","
+            << "\"maxPlayers\":" << info.maxPlayers << ","
+            << "\"publicServerCount\":" << info.publicServerCount << ","
+            << "\"role\":\"" << np::escapeJsonString(info.effectiveRole) << "\","
+            << "\"timeMode\":\"" << np::escapeJsonString(info.timeMode) << "\""
+        << "}"
+        << "}";
+    return oss.str();
+}
+
+} // namespace
+
+void registerWorldRoutes(np::NovaBuilder& app) {
+    // Join Public (auto-scales ONLY when all public servers reach 20/20), Create Private, or Join by Code
+    app.json("/api/world/join", "POST", [](const httplib::Request& req) -> np::JsonResponse {
+        std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
+        auto user = imagica::UserAuthService::getSessionUser(token);
+        if (!user.has_value()) {
+            return np::JsonResponse(R"({"ok":false,"error":"Not signed in."})", 401);
+        }
+
+        std::string mode = jsonStr(req.body, "mode");
+        imagica::RoomInfo info;
+        if (mode == "create_private") {
+            info = imagica::WorldRoomManager::createPrivateServer(*user);
+        } else if (mode == "join_code") {
+            std::string code = jsonStr(req.body, "code");
+            info = imagica::WorldRoomManager::joinPrivateByCode(*user, code);
+        } else {
+            info = imagica::WorldRoomManager::joinPublicServer(*user);
+        }
+
+        if (!info.ok) {
+            return np::JsonResponse(serializeRoomInfoJson(info), 400);
+        }
+        return np::JsonResponse::ok(serializeRoomInfoJson(info));
+    });
+
+    // Admin-only (Radiance): change daylight time for everyone in the current server!
+    app.json("/api/world/time", "POST", [](const httplib::Request& req) -> np::JsonResponse {
+        std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
+        auto user = imagica::UserAuthService::getSessionUser(token);
+        if (!user.has_value()) {
+            return np::JsonResponse(R"({"ok":false,"error":"Not signed in."})", 401);
+        }
+        if (user->role != "admin") {
+            return np::JsonResponse(R"({"ok":false,"error":"Only Admin (Radiance) can change server time."})", 403);
+        }
+        std::string mode = jsonStr(req.body, "mode");
+        if (!imagica::WorldRoomManager::setRoomTimeMode(user->id, user->role, mode)) {
+            return np::JsonResponse(R"({"ok":false,"error":"Invalid time mode or not in a server."})", 400);
+        }
+        return np::JsonResponse::ok(
+            std::string(R"({"ok":true,"timeMode":")") + np::escapeJsonString(mode) + "\"}"
+        );
+    });
+
+    // Cleanly leave current server (called on logout or page unload)
+    app.json("/api/world/leave", "POST", [](const httplib::Request& req) -> np::JsonResponse {
+        std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
+        auto user = imagica::UserAuthService::getSessionUser(token);
+        if (user.has_value()) {
+            imagica::WorldRoomManager::leaveCurrentRoom(user->id);
+        }
+        return np::JsonResponse::ok(R"({"ok":true})");
+    });
+
+    // Lightweight ~15Hz movement & animation sync; also returns room snapshot for zero-lag fallback!
+    app.json("/api/world/state", "POST", [](const httplib::Request& req) -> np::JsonResponse {
+        std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
+        auto user = imagica::UserAuthService::getSessionUser(token);
+        if (!user.has_value()) {
+            return np::JsonResponse(R"({"ok":false,"error":"Not signed in."})", 401);
+        }
+
+        imagica::PlayerMotionState m;
+        m.x         = jsonNum(req.body, "x", 0.0);
+        m.y         = jsonNum(req.body, "y", 0.2);
+        m.z         = jsonNum(req.body, "z", 8.5);
+        m.yaw       = jsonNum(req.body, "yaw", 0.0);
+        m.velY      = jsonNum(req.body, "velY", 0.0);
+        m.lookYaw   = jsonNum(req.body, "lookYaw", 0.0);
+        m.lookPitch = jsonNum(req.body, "lookPitch", 0.0);
+        m.isMoving  = jsonBool(req.body, "mv", false);
+        m.isJogging = jsonBool(req.body, "jg", false);
+        m.onGround  = jsonBool(req.body, "gd", true);
+        m.inWater   = jsonBool(req.body, "wt", false);
+        m.seated    = jsonBool(req.body, "st", false);
+        m.flying    = jsonBool(req.body, "fl", false) && (user->role == "admin");
+        m.seatKind  = jsonStr(req.body, "sk");
+        m.seatId    = jsonStr(req.body, "sid");
+
+        if (!imagica::WorldRoomManager::updatePlayerState(user->id, m)) {
+            imagica::WorldRoomManager::joinPublicServer(*user);
+            imagica::WorldRoomManager::updatePlayerState(user->id, m);
+        }
+
+        uint64_t ver = 0;
+        return np::JsonResponse::ok(imagica::WorldRoomManager::serializeRoomSnapshot(user->id, ver));
+    });
+
+    // Real-time Server-Sent Events (SSE) stream for live multiplayer presence in current room
+    app.get("/api/world/stream", [](const httplib::Request& req, httplib::Response& res) {
+        std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
+        auto user = imagica::UserAuthService::getSessionUser(token);
+        if (!user.has_value()) {
+            res.status = 401;
+            res.set_content(R"({"ok":false,"error":"Not signed in."})", "application/json");
+            return;
+        }
+        const int64_t uid = user->id;
+
+        res.set_header("Cache-Control", "no-cache");
+        res.set_header("Connection", "keep-alive");
+        res.set_header("X-Accel-Buffering", "no");
+
+        res.set_chunked_content_provider(
+            "text/event-stream",
+            [uid](size_t /*offset*/, httplib::DataSink& sink) {
+                uint64_t lastVer = 0;
+                int idleTicks = 0;
+                while (sink.is_writable()) {
+                    uint64_t ver = 0;
+                    std::string snap = imagica::WorldRoomManager::serializeRoomSnapshot(uid, ver);
+                    if (ver != lastVer || idleTicks >= 22) {
+                        lastVer = ver;
+                        idleTicks = 0;
+                        std::string frame = "event: snapshot\ndata: " + snap + "\n\n";
+                        if (!sink.write(frame.data(), frame.size())) {
+                            break;
+                        }
+                    } else {
+                        ++idleTicks;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(66)); // ~15 Hz
+                }
+                sink.done();
+                return false;
+            }
+        );
+    });
+}
