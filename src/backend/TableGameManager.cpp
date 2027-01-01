@@ -1042,14 +1042,59 @@ GameActionResult TableGameManager::makeMove(
             s.ludoDice = d6(rng());
             s.ludoRolled = true;
 
-            bool anyValid = false;
-            for (int t = 0; t < 4; ++t) if (ludoCanMoveToken(s, pIdx, t, s.ludoDice)) { anyValid = true; break; }
-            if (!anyValid) {
+            std::vector<int> validTokens;
+            for (int t = 0; t < 4; ++t) if (ludoCanMoveToken(s, pIdx, t, s.ludoDice)) validTokens.push_back(t);
+            if (validTokens.empty()) {
                 s.statusNote = s.players[pIdx].displayName + " rolled " + std::to_string(s.ludoDice) + " (no moves)";
                 s.ludoRolled = false;
                 s.turnIdx = nextTurnIdx(s, pIdx, 1);
+                bumpRoomLocked(roomId);
+                res.ok = true; res.gameId = s.gameId;
+                return res;
+            }
+            // Smart Auto-Move: if only 1 distinct token position can move (e.g. all in yard & rolled 6, or 1 pawn active), move it automatically!
+            bool allSamePos = true;
+            int firstProg = s.players[pIdx].ludoTokens[validTokens[0]];
+            for (int ti : validTokens) {
+                if (s.players[pIdx].ludoTokens[ti] != firstProg) { allSamePos = false; break; }
+            }
+            if (validTokens.size() == 1 || allSamePos) {
+                int autoTok = validTokens[0];
+                int& prog = s.players[pIdx].ludoTokens[autoTok];
+                if (prog == -1) prog = 0;
+                else prog += s.ludoDice;
+
+                bool captured = false;
+                int myGlobal = ludoGlobalTrack(pIdx, prog);
+                if (myGlobal >= 0 && !ludoIsSafeSquare(myGlobal)) {
+                    for (size_t op = 0; op < s.players.size(); ++op) {
+                        if (static_cast<int>(op) == pIdx) continue;
+                        for (int ot = 0; ot < 4; ++ot) {
+                            if (ludoGlobalTrack(static_cast<int>(op), s.players[op].ludoTokens[ot]) == myGlobal) {
+                                s.players[op].ludoTokens[ot] = -1;
+                                captured = true;
+                            }
+                        }
+                    }
+                }
+                bool allHome = true;
+                for (int t = 0; t < 4; ++t) if (s.players[pIdx].ludoTokens[t] < 56) { allHome = false; break; }
+                if (allHome) {
+                    s.status = "finished";
+                    s.winnerId = userId;
+                    s.statusNote = s.players[pIdx].displayName + " wins Ludo!";
+                } else {
+                    bool bonus = (s.ludoDice == 6 || captured || prog == 56);
+                    s.ludoRolled = false;
+                    if (bonus) {
+                        s.statusNote = s.players[pIdx].displayName + " rolled " + std::to_string(s.ludoDice) + (captured ? " & captured! Roll again!" : " — bonus roll!");
+                    } else {
+                        s.statusNote = s.players[pIdx].displayName + " rolled " + std::to_string(s.ludoDice);
+                        s.turnIdx = nextTurnIdx(s, pIdx, 1);
+                    }
+                }
             } else {
-                s.statusNote = s.players[pIdx].displayName + " rolled " + std::to_string(s.ludoDice) + " — tap a glowing token!";
+                s.statusNote = s.players[pIdx].displayName + " rolled " + std::to_string(s.ludoDice) + " — pick a glowing token!";
             }
             bumpRoomLocked(roomId);
             res.ok = true; res.gameId = s.gameId;
@@ -1263,6 +1308,12 @@ std::string TableGameManager::serializeViewerPayload(
                 revealRole = true;
             }
         }
+        int voteCount = 0;
+        if (isSocialDeduction(s.gameType) && s.sdPhase == "day") {
+            for (const auto& voter : s.players) {
+                if (voter.alive && voter.voteTarget == pl.userId) voteCount++;
+            }
+        }
         oss << "{"
             << "\"id\":" << pl.userId << ","
             << "\"name\":\"" << np::escapeJsonString(pl.displayName) << "\","
@@ -1271,6 +1322,7 @@ std::string TableGameManager::serializeViewerPayload(
             << "\"score\":" << pl.score << ","
             << "\"alive\":" << (pl.alive ? "true" : "false") << ","
             << "\"voted\":" << (pl.voteTarget > 0 ? "true" : "false") << ","
+            << "\"votes\":" << voteCount << ","
             << "\"acted\":" << (pl.nightTarget > 0 ? "true" : "false") << ","
             << "\"role\":\"" << (revealRole ? np::escapeJsonString(pl.secretRole) : "") << "\"";
         if (s.gameType == "ludo") {

@@ -1007,6 +1007,42 @@ void renderIslandPage(np::RenderContext& np) {
             #interactPrompt { bottom: auto; top: 68px; font-size: 0.84rem; padding: 7px 14px; }
         }
         .hidden { display: none !important; }
+        /* Central Aim Dot Reticle (for 1st-Person & 3D Tabletop Aiming!) */
+        #centerReticle {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 29;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+        #reticleDot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: rgba(255, 250, 242, 0.94);
+            box-shadow: 0 0 0 2px rgba(26, 18, 12, 0.58), 0 2px 6px rgba(0, 0, 0, 0.35);
+            transition: transform 0.10s ease, background 0.10s ease, box-shadow 0.10s ease;
+        }
+        #centerReticle.locked #reticleDot {
+            transform: scale(1.55);
+            background: #4de08a;
+            box-shadow: 0 0 0 2px rgba(26, 18, 12, 0.72), 0 0 12px rgba(77, 224, 138, 0.85);
+        }
+        #reticleHint {
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(26, 18, 12, 0.78);
+            color: #fff8ee;
+            font-size: 0.72rem;
+            font-weight: 800;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+        }
     </style>
 
     <div id="canvasMount"></div>
@@ -1121,6 +1157,10 @@ void renderIslandPage(np::RenderContext& np) {
     </main>
 
     <div id="loadingOverlay" class="hidden">Loading cozy 3D Middle Island...</div>
+    <div id="centerReticle" class="hidden">
+        <div id="reticleDot"></div>
+        <div id="reticleHint" class="hidden"></div>
+    </div>
     <div id="interactPrompt" class="hidden"></div>
     <div id="toastMsg" class="hidden"></div>
 
@@ -1189,8 +1229,8 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=13';
-        import { createTableGamesController } from '/game/table_games.js?v=3';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=15';
+        import { createTableGamesController } from '/game/table_games.js?v=4';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {
@@ -1249,7 +1289,19 @@ void renderIslandPage(np::RenderContext& np) {
         const gamesOpenBtn = document.getElementById('gamesOpenBtn');
         const logoutBtn = document.getElementById('logoutBtn');
         const interactPrompt = document.getElementById('interactPrompt');
+        const centerReticle = document.getElementById('centerReticle');
+        const reticleHint = document.getElementById('reticleHint');
         const loadingOverlay = document.getElementById('loadingOverlay');
+        let currentCamMode = 'third';
+        let isSeatedAtTable = false;
+
+        function syncReticleVisibility() {
+            const show = Boolean(currentUser) && !mobileEditMode && (
+                currentCamMode === 'first' || isSeatedAtTable || Boolean(document.pointerLockElement)
+            );
+            centerReticle.classList.toggle('hidden', !show);
+        }
+        document.addEventListener('pointerlockchange', syncReticleVisibility);
         const toastMsg = document.getElementById('toastMsg');
 
         const tableGames = createTableGamesController({
@@ -1262,6 +1314,11 @@ void renderIslandPage(np::RenderContext& np) {
             onCarromStrikerChange: (sx) => {
                 if (gameInstance && gameInstance.setCarromStriker3D) {
                     gameInstance.setCarromStriker3D(sx);
+                }
+            },
+            onCarromPowerChange: (pw) => {
+                if (gameInstance && gameInstance.setCarromPower3D) {
+                    gameInstance.setCarromPower3D(pw);
                 }
             },
             onGameActive: () => {
@@ -2115,8 +2172,10 @@ void renderIslandPage(np::RenderContext& np) {
                     loadingOverlay.textContent = 'Could not load 3D Middle Island model.';
                 },
                 onCameraModeChange(camMode) {
+                    currentCamMode = camMode;
+                    syncReticleVisibility();
                     const lbl = document.getElementById('camTileLbl');
-                    if (lbl) lbl.textContent = camMode === 'first' ? '1st Cam' : '3rd Cam';
+                    if (lbl) lbl.textContent = camMode === 'first' ? '1st' : '3rd';
                 },
                 onTimeChange(timeText) {
                     if (isAdmin) {
@@ -2141,7 +2200,21 @@ void renderIslandPage(np::RenderContext& np) {
                 },
                 onOpenWardrobe: openWardrobe,
                 onToggleFaceWheel: toggleFaceWheel,
-                onSeatChange: (seat) => tableGames.setSeat(seat),
+                onSeatChange: (seat) => {
+                    isSeatedAtTable = Boolean(seat && seat.seatKind === 'table');
+                    syncReticleVisibility();
+                    tableGames.setSeat(seat);
+                },
+                onReticleAimChange: (label) => {
+                    centerReticle.classList.toggle('locked', Boolean(label));
+                    if (label) {
+                        reticleHint.textContent = 'Click / E · ' + label;
+                        reticleHint.classList.remove('hidden');
+                        mcInteract.classList.add('glow');
+                    } else {
+                        reticleHint.classList.add('hidden');
+                    }
+                },
                 onTableGameMove3D: (payload) => tableGames.submit3DMove(payload),
                 onRoomUpdate: updateRoomUI,
                 onToast: showToast
@@ -2161,6 +2234,8 @@ void renderIslandPage(np::RenderContext& np) {
             isFlyingNow = false;
             mobileHud.classList.add('hidden');
             layoutEditorBar.classList.add('hidden');
+            centerReticle.classList.add('hidden');
+            isSeatedAtTable = false;
             if (gameInstance) {
                 gameInstance.destroy();
                 gameInstance = null;

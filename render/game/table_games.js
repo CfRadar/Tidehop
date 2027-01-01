@@ -78,7 +78,20 @@ function roleBadgeText(role) {
     return map[role] || role || 'Hidden';
 }
 
-export function createTableGamesController({ showToast, onSync3D, onCarromStrikerChange, onGameActive }) {
+function roleGuideText(role) {
+    const map = {
+        mafia: 'Night: Pick a target to eliminate. Day: Blend in & vote!',
+        wolf: 'Night: Hunt a villager with your pack. Day: Hide your identity!',
+        doctor: 'Night: Save 1 player from Mafia. Day: Vote out suspects!',
+        guardian: 'Night: Protect 1 villager from wolves. Day: Vote out wolves!',
+        detective: 'Night: Inspect 1 player to learn if they are Mafia.',
+        seer: 'Night: Inspect 1 player to reveal if they are a Werewolf.',
+        villager: 'Sleep at night. Day: Discuss & vote out the hidden threat!'
+    };
+    return map[role] || '';
+}
+
+export function createTableGamesController({ showToast, onSync3D, onCarromStrikerChange, onCarromPowerChange, onGameActive }) {
     let es = null;
     let roomGames = [];
     let activeGame = null;
@@ -88,6 +101,7 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
     let pendingWildIdx = -1;
     let activeUser = null;
     let carromSx = 0.0;
+    let carromPower = 0.72;
     let hideSecretRole = false;
     let force2DBoard = false;
     let prevActiveGameId = '';
@@ -726,11 +740,12 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
                     <span>Your Role: ${hideSecretRole ? '🙈 Hidden' : roleBadgeText(me.role)}</span>
                     <button type="button" class="tg-mini tg-mini-sec" id="sdToggleRole">${hideSecretRole ? 'Peek' : 'Hide'}</button>
                 </div>
+                ${!hideSecretRole && me.role ? `<div class="tg-note" style="margin:0 0 6px;font-size:0.68rem;">${roleGuideText(me.role)}</div>` : ''}
                 ${g.myClue ? `<div class="sd-clue">🔮 ${g.myClue}</div>` : ''}
                 <div class="sd-list">
                     ${g.players.map((pl) => `
                         <div class="sd-row ${pl.alive ? '' : 'dead'}">
-                            <span>${pl.alive ? '🟢' : '💀'} ${pl.name} ${pl.role ? `<small style="opacity:0.7;">(${roleBadgeText(pl.role)})</small>` : ''}</span>
+                            <span>${pl.alive ? '🟢' : '💀'} ${pl.name} ${pl.role ? `<small style="opacity:0.7;">(${roleBadgeText(pl.role)})</small>` : ''}${g.phase === 'day' && pl.votes > 0 ? ` <b style="color:#d9483b;">(${pl.votes}v)</b>` : ''}</span>
                             ${pl.alive && canActNight ? `<button type="button" class="tg-mini" data-sdnight="${pl.id}">${actLabel}</button>` : ''}
                             ${pl.alive && canVoteDay  ? `<button type="button" class="tg-mini" data-sdvote="${pl.id}">Vote</button>` : ''}
                             ${pl.alive && g.phase === 'day' && pl.voted ? `<span style="font-size:0.66rem;color:#3e6b48;">✓ Voted</span>` : ''}
@@ -802,6 +817,12 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
         const isMyTurn = (g.status === 'playing' && g.turnIdx === g.myIdx);
         const top = g.topCard;
         const myHand = g.myHand || [];
+        const hasPlayable = isMyTurn && myHand.some((c) => c.ok);
+        // Sort hand visually by Color/Suit while preserving exact server cardIdx!
+        const sortedHand = myHand.map((card, origIdx) => ({ card, origIdx })).sort((a, b) => {
+            if (a.card.c !== b.card.c) return a.card.c.localeCompare(b.card.c);
+            return a.card.v.localeCompare(b.card.v);
+        });
 
         const playersBar = `
             <div class="uno-top-bar">
@@ -852,13 +873,13 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
                         ${isUno && myHand.length <= 2 ? `<button type="button" class="tg-mini" style="background:#d9483b;" id="unoShoutBtn">UNO!</button>` : ''}
                     </div>
                     <div class="uno-piles">
-                        <button type="button" class="uno-card deck" id="cardDrawBtn" ${!isMyTurn ? 'disabled style="opacity:0.6;cursor:default;"' : ''}>
+                        <button type="button" class="uno-card deck" id="cardDrawBtn" ${!isMyTurn ? 'disabled style="opacity:0.6;cursor:default;"' : (hasPlayable ? '' : 'style="outline:3px solid #ffd447;box-shadow:0 0 18px rgba(255,212,71,0.75);"')}>
                             <span>+ DRAW</span>
-                            <span style="font-size:0.60rem;opacity:0.75;margin-top:2px;">${g.deckCount || 0}</span>
+                            <span style="font-size:0.60rem;opacity:0.85;margin-top:2px;">${!hasPlayable && isMyTurn ? 'No match!' : (g.deckCount || 0)}</span>
                         </button>
                         ${top ? renderOneCard(top, '', 'disabled style="cursor:default;opacity:1;"') : ''}
                     </div>
-                    ${g.note ? `<div class="tg-note" style="margin:0;">${g.note}</div>` : ''}
+                    <div class="tg-note" style="margin:0;font-size:0.66rem;">${g.note || (isUno ? 'Match color or symbol · ★ Wild · ⊘ Skip · ⇄ Reverse' : 'Match suit or rank · 8=Wild · 2=+2 · J=Skip · Q=Rev')}</div>
                 </div>`;
         }
 
@@ -872,10 +893,10 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
                 <div class="uno-hand-wrap">
                     ${pendingWildIdx >= 0 ? `<div class="uno-wild-bar"><span style="font-size:0.72rem;font-weight:800;align-self:center;">Pick ${isUno ? 'Color' : 'Suit'}:</span>${wildChoices}</div>` : ''}
                     <div class="uno-hand">
-                        ${myHand.map((card, idx) => {
+                        ${sortedHand.map(({ card, origIdx }) => {
                             const can = isMyTurn && card.ok;
                             const isWild = isUno ? (card.c === 'W') : (card.v === '8');
-                            return renderOneCard(card, `uno-card-sm ${can ? 'playable' : 'dim'}`, `data-ucard="${idx}" data-uwild="${isWild ? '1' : '0'}" ${!can ? 'disabled' : ''}`);
+                            return renderOneCard(card, `uno-card-sm ${can ? 'playable' : 'dim'}`, `data-ucard="${origIdx}" data-uwild="${isWild ? '1' : '0'}" ${!can ? 'disabled' : ''}`);
                         }).join('')}
                     </div>
                 </div>`;
@@ -948,18 +969,30 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
             botHtml = `<span>${g.note || 'Match finished!'}</span>
                 <button type="button" class="tg-mini" id="tg3dRematch">Play Again</button>
                 <button type="button" class="tg-mini tg-mini-sec" id="tg3dExit">Leave</button>`;
+        } else if (g.gameType === 'c4') {
+            botHtml = isMyTurn
+                ? `<span style="font-size:0.70rem;color:#6f5b4b;">Drop:</span>`
+                  + [0,1,2,3,4,5,6].map((c) => `<button type="button" class="tg-mini" data-c4drop="${c}">${c + 1}</button>`).join('')
+                : `<span>Waiting for ${turnName}...</span>`;
         } else if (g.gameType === 'ludo') {
+            const me = g.players[g.myIdx] || {};
+            const movable = (isMyTurn && g.rolled)
+                ? (me.tokens || []).map((p, i) => ({ p, i })).filter(({ p }) => (p === -1 && g.dice === 6) || (p >= 0 && p < 56 && p + g.dice <= 56))
+                : [];
             botHtml = `
-                <button type="button" class="tg-mini" id="tg3dRoll" ${(!isMyTurn || g.rolled) ? 'disabled' : ''}>🎲 Roll Dice</button>
+                <button type="button" class="tg-mini" id="tg3dRoll" ${(!isMyTurn || g.rolled) ? 'disabled' : ''}>🎲 Roll [R]</button>
                 ${g.dice ? `<span>Rolled: ${g.dice}</span>` : ''}
+                ${movable.map(({ i }) => `<button type="button" class="tg-mini" style="background:#e6a825;color:#2f241c;" data-ludomv="${i}">Token ${i + 1}</button>`).join('')}
                 ${g.note ? `<span style="color:#6f5b4b;">${g.note}</span>` : ''}
             `;
         } else if (g.gameType === 'carrom') {
             botHtml = isMyTurn
-                ? `<span>Striker</span><input type="range" id="tg3dCarSlide" min="-0.60" max="0.60" step="0.02" value="${carromSx}" style="width:120px;accent-color:#3e6b48;"/><span>Click on 3D board to shoot!</span>`
+                ? `<span>Pos</span><input type="range" id="tg3dCarSlide" min="-0.60" max="0.60" step="0.02" value="${carromSx}" style="width:86px;accent-color:#3e6b48;"/>
+                   <span>Power</span><input type="range" id="tg3dCarPow" min="0.25" max="1.0" step="0.05" value="${carromPower}" style="width:74px;accent-color:#d9483b;"/>
+                   <span style="color:#6f5b4b;">Aim dot &amp; Click/E</span>`
                 : `<span>${g.note || (turnName + ' is aiming...')}</span>`;
         } else {
-            botHtml = `<span>${isMyTurn ? 'Click directly on the 3D board to play!' : (g.note || ('Watching ' + turnName + '...'))}</span>`;
+            botHtml = `<span>${isMyTurn ? 'Aim center dot & press Click or E!' : (g.note || ('Watching ' + turnName + '...'))}</span>`;
         }
 
         if (botHtml) {
@@ -969,10 +1002,17 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
             bot3dEl.querySelector('#tg3dRematch')?.addEventListener('click', () => postGame('/api/games/rematch', { gameId: g.gameId }));
             bot3dEl.querySelector('#tg3dExit')?.addEventListener('click', () => postGame('/api/games/leave', { gameId: g.gameId }));
             bot3dEl.querySelector('#tg3dRoll')?.addEventListener('click', () => postGame('/api/games/move', { gameId: g.gameId, action: 'roll' }));
+            bot3dEl.querySelectorAll('[data-c4drop]').forEach((b) => b.addEventListener('click', () => postGame('/api/games/move', { gameId: g.gameId, col: Number(b.dataset.c4drop) })));
+            bot3dEl.querySelectorAll('[data-ludomv]').forEach((b) => b.addEventListener('click', () => postGame('/api/games/move', { gameId: g.gameId, action: 'move', tokenIdx: Number(b.dataset.ludomv) })));
             const sl = bot3dEl.querySelector('#tg3dCarSlide');
             if (sl) sl.addEventListener('input', () => {
                 carromSx = parseFloat(sl.value);
                 if (onCarromStrikerChange) onCarromStrikerChange(carromSx);
+            });
+            const pw = bot3dEl.querySelector('#tg3dCarPow');
+            if (pw) pw.addEventListener('input', () => {
+                carromPower = parseFloat(pw.value);
+                if (onCarromPowerChange) onCarromPowerChange(carromPower);
             });
         } else {
             bot3dEl.classList.add('tg-hidden');
@@ -1063,6 +1103,17 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
     }
 
     function isOpen() { return pickerOpen || Boolean(activeGame); }
+
+    // Quick keyboard shortcuts while playing (1-7 for Connect 4, R for Ludo Roll!)
+    window.addEventListener('keydown', (e) => {
+        if (!activeGame || activeGame.status !== 'playing' || activeGame.turnIdx !== activeGame.myIdx) return;
+        if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) return;
+        if (activeGame.gameType === 'c4' && e.key >= '1' && e.key <= '7') {
+            postGame('/api/games/move', { gameId: activeGame.gameId, col: Number(e.key) - 1 });
+        } else if (activeGame.gameType === 'ludo' && e.code === 'KeyR' && !activeGame.rolled) {
+            postGame('/api/games/move', { gameId: activeGame.gameId, action: 'roll' });
+        }
+    });
 
     function submit3DMove(payload) {
         return postGame('/api/games/move', payload);

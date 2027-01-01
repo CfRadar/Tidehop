@@ -70,7 +70,7 @@ function makeCardTopTexture(gameType, color, value) {
     return tex;
 }
 
-export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
+export function createTableGames3D(scene, camera, dom, { onMoveAction, onAimChange }) {
     const rootGroup = new THREE.Group();
     rootGroup.name = 'TableGames3D_Root';
     scene.add(rootGroup);
@@ -89,11 +89,32 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
     let lastActiveGame = null;
     let chkSelected3D = -1;
     let carromStrikerX = 0.0;
+    let carromPower = 0.72;
+    let currentAimHit = null;
+    let lastAimLabel = '';
 
-    // Shared highlight material
+    // Shared highlight materials & live 3D aim hover indicator
     const hitMat = new THREE.MeshBasicMaterial({ visible: false });
     const glowMat = new THREE.MeshBasicMaterial({ color: '#ffd447', transparent: true, opacity: 0.58, side: THREE.DoubleSide });
     const selMat  = new THREE.MeshBasicMaterial({ color: '#4de08a', transparent: true, opacity: 0.65, side: THREE.DoubleSide });
+
+    const hoverRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.048, 0.072, 24),
+        new THREE.MeshBasicMaterial({ color: '#4de08a', transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthTest: false })
+    );
+    hoverRing.rotation.x = -Math.PI / 2;
+    hoverRing.visible = false;
+    hoverRing.renderOrder = 10;
+    scene.add(hoverRing);
+
+    const carromAimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const carromAimLine = new THREE.Line(
+        carromAimGeo,
+        new THREE.LineBasicMaterial({ color: '#ffd447', transparent: true, opacity: 0.92, depthTest: false })
+    );
+    carromAimLine.visible = false;
+    carromAimLine.renderOrder = 10;
+    scene.add(carromAimLine);
 
     // Load Blender-exported 3D Table Games Prefabs GLB
     const loader = new GLTFLoader();
@@ -278,16 +299,21 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
                     const pc = clonePrefab('PREFAB_PIECE_chk_' + v);
                     if (pc) { pc.position.set(lx, 0.054, lz); grp.add(pc); }
                 }
+                const isMinePiece = isMyTurn && ((myIdx === 0) ? (v === 1 || v === 2) : (v === 3 || v === 4));
                 if (isMyTurn && chkSelected3D === i) {
-                    const ring = new THREE.Mesh(new THREE.RingGeometry(0.032, 0.044, 16), selMat);
+                    const ring = new THREE.Mesh(new THREE.RingGeometry(0.032, 0.046, 16), selMat);
                     ring.rotation.x = -Math.PI / 2; ring.position.set(lx, 0.058, lz); grp.add(ring);
                 } else if (isMyTurn && legal.has(i)) {
-                    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.024, 14), glowMat);
+                    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.028, 14), selMat);
                     dot.rotation.x = -Math.PI / 2; dot.position.set(lx, 0.058, lz); grp.add(dot);
+                } else if (isMinePiece && chkSelected3D < 0 && getCheckersLegalTargets(arr, myIdx, i, mustFrom).length > 0) {
+                    // Subtle gold ring under every movable piece of yours so you instantly see which color is yours!
+                    const ring = new THREE.Mesh(new THREE.RingGeometry(0.035, 0.045, 16), glowMat);
+                    ring.rotation.x = -Math.PI / 2; ring.position.set(lx, 0.057, lz); grp.add(ring);
                 }
                 if (isMyTurn && ((r + c) % 2 === 1)) {
-                    const hb = new THREE.Mesh(new THREE.BoxGeometry(sq, 0.06, sq), hitMat);
-                    hb.position.set(lx, 0.07, lz);
+                    const hb = new THREE.Mesh(new THREE.BoxGeometry(sq * 1.04, 0.08, sq * 1.04), hitMat);
+                    hb.position.set(lx, 0.075, lz);
                     hb.userData = { gameId: g.gameId, type: 'checkers', idx: i, val: v, myIdx, mustFrom };
                     grp.add(hb);
                     hitboxes.push(hb);
@@ -319,10 +345,10 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
                     const canMove = isMyTurn && rolled && pIdx === myIdx
                         && ((prog === -1 && dice === 6) || (prog >= 0 && prog < 56 && prog + dice <= 56));
                     if (canMove) {
-                        const ring = new THREE.Mesh(new THREE.RingGeometry(0.026, 0.040, 16), glowMat);
+                        const ring = new THREE.Mesh(new THREE.RingGeometry(0.028, 0.046, 16), glowMat);
                         ring.rotation.x = -Math.PI / 2; ring.position.set(lx, 0.060, lz); grp.add(ring);
-                        const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.09, 10), hitMat);
-                        hb.position.set(lx, 0.09, lz);
+                        const hb = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.14, 12), hitMat);
+                        hb.position.set(lx, 0.10, lz);
                         hb.userData = { gameId: g.gameId, type: 'ludo', tokenIdx: tIdx };
                         grp.add(hb);
                         hitboxes.push(hb);
@@ -451,10 +477,167 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
         rebuildAll3DBoards();
     }
 
-    // --- Direct 3D Click / Tap Raycasting (Works in 1st Person & 3rd Person!) ---
+    function setCarromPower(val) {
+        carromPower = Math.max(0.25, Math.min(1.0, val));
+    }
+
+    // --- Central Dot Aiming & Live 3D Hover Preview (1st-Person & Pointer-Lock Ready!) ---
     const clickRay = new THREE.Raycaster();
     const clickNdc = new THREE.Vector2();
     let downPt = null;
+    const _aimWorldPos = new THREE.Vector3();
+    const _strikerWorldPos = new THREE.Vector3();
+
+    function describeHit(ud) {
+        if (!ud) return '';
+        if (ud.type === 'ttt') return 'Place Piece';
+        if (ud.type === 'c4') return 'Drop Col ' + (ud.col + 1);
+        if (ud.type === 'checkers') {
+            const isMine = (ud.myIdx === 0) ? (ud.val === 1 || ud.val === 2) : (ud.val === 3 || ud.val === 4);
+            if (isMine && ud.mustFrom < 0) return (chkSelected3D === ud.idx) ? 'Deselect Piece' : 'Select Piece';
+            return chkSelected3D >= 0 ? 'Move Here' : '';
+        }
+        if (ud.type === 'ludo') return 'Move Token';
+        if (ud.type === 'carrom') return 'Shoot Here';
+        if (ud.type === 'draw') return 'Draw Card';
+        return '';
+    }
+
+    function executeAimHit(hit) {
+        if (!hit || !hit.object || !hit.object.userData) return false;
+        const ud = hit.object.userData;
+        const entry = activeBoards.get(ud.gameId);
+        if (!entry) return false;
+
+        if (ud.type === 'ttt') {
+            onMoveAction({ gameId: ud.gameId, cell: ud.cell });
+            return true;
+        } else if (ud.type === 'c4') {
+            onMoveAction({ gameId: ud.gameId, col: ud.col });
+            return true;
+        } else if (ud.type === 'checkers') {
+            const isMinePiece = (ud.myIdx === 0) ? (ud.val === 1 || ud.val === 2) : (ud.val === 3 || ud.val === 4);
+            if (isMinePiece && ud.mustFrom < 0) {
+                chkSelected3D = (chkSelected3D === ud.idx) ? -1 : ud.idx;
+                rebuildAll3DBoards();
+                return true;
+            } else if (chkSelected3D >= 0) {
+                const from = chkSelected3D;
+                chkSelected3D = -1;
+                onMoveAction({ gameId: ud.gameId, from, to: ud.idx });
+                return true;
+            }
+            return false;
+        } else if (ud.type === 'ludo') {
+            onMoveAction({ gameId: ud.gameId, action: 'move', tokenIdx: ud.tokenIdx });
+            return true;
+        } else if (ud.type === 'carrom') {
+            const localPt = entry.group.worldToLocal(hit.point.clone());
+            const tx = localPt.x / 0.42;
+            const ty = localPt.z / 0.42;
+            const rawDx = tx - ud.sx;
+            const rawDy = ty - ud.sy;
+            const len = Math.hypot(rawDx, rawDy);
+            if (len > 0.06) {
+                const spd = 0.75 + carromPower * 2.35; // Clean predictable power from slider!
+                const vx = (rawDx / len) * spd;
+                const vy = (rawDy / len) * spd;
+                onMoveAction({ gameId: ud.gameId, action: 'strike', sx: +carromStrikerX.toFixed(3), vx: +vx.toFixed(3), vy: +vy.toFixed(3) });
+                return true;
+            }
+            return false;
+        } else if (ud.type === 'draw') {
+            onMoveAction({ gameId: ud.gameId, action: 'draw' });
+            return true;
+        }
+        return false;
+    }
+
+    function updateCenterAim(useCenterDot) {
+        if (!useCenterDot || !lastActiveGame || lastActiveGame.status !== 'playing') {
+            currentAimHit = null;
+            hoverRing.visible = false;
+            carromAimLine.visible = false;
+            if (lastAimLabel !== '') {
+                lastAimLabel = '';
+                if (onAimChange) onAimChange('');
+            }
+            return;
+        }
+        const entry = activeBoards.get(lastActiveGame.gameId);
+        if (!entry || entry.hitboxes.length === 0) {
+            currentAimHit = null;
+            hoverRing.visible = false;
+            carromAimLine.visible = false;
+            if (lastAimLabel !== '') {
+                lastAimLabel = '';
+                if (onAimChange) onAimChange('');
+            }
+            return;
+        }
+
+        clickNdc.set(0, 0);
+        clickRay.setFromCamera(clickNdc, camera);
+        const hits = clickRay.intersectObjects(entry.hitboxes, false);
+        if (hits.length === 0) {
+            currentAimHit = null;
+            hoverRing.visible = false;
+            carromAimLine.visible = false;
+            if (lastAimLabel !== '') {
+                lastAimLabel = '';
+                if (onAimChange) onAimChange('');
+            }
+            return;
+        }
+
+        const hit = hits[0];
+        const ud = hit.object.userData;
+        const lbl = describeHit(ud);
+        currentAimHit = lbl ? hit : null;
+
+        if (lbl) {
+            if (ud.type === 'carrom') {
+                hoverRing.visible = true;
+                hoverRing.rotation.set(-Math.PI / 2, 0, 0);
+                hoverRing.position.copy(hit.point).add(new THREE.Vector3(0, 0.015, 0));
+                hoverRing.scale.setScalar(0.65);
+
+                _strikerWorldPos.set(ud.sx * 0.42, 0.055, ud.sy * 0.42);
+                entry.group.localToWorld(_strikerWorldPos);
+                const posAttr = carromAimGeo.attributes.position;
+                posAttr.setXYZ(0, _strikerWorldPos.x, _strikerWorldPos.y, _strikerWorldPos.z);
+                posAttr.setXYZ(1, hit.point.x, _strikerWorldPos.y, hit.point.z);
+                posAttr.needsUpdate = true;
+                carromAimLine.visible = true;
+            } else {
+                carromAimLine.visible = false;
+                hit.object.getWorldPosition(_aimWorldPos);
+                hoverRing.visible = true;
+                if (ud.type === 'c4') {
+                    hoverRing.rotation.set(0, 0, 0);
+                    hoverRing.position.set(_aimWorldPos.x, _aimWorldPos.y + 0.42, _aimWorldPos.z);
+                    hoverRing.scale.setScalar(0.85);
+                } else {
+                    hoverRing.rotation.set(-Math.PI / 2, 0, 0);
+                    hoverRing.position.set(_aimWorldPos.x, _aimWorldPos.y + 0.01, _aimWorldPos.z);
+                    hoverRing.scale.setScalar(ud.type === 'ttt' ? 1.35 : 0.9);
+                }
+            }
+        } else {
+            hoverRing.visible = false;
+            carromAimLine.visible = false;
+        }
+
+        if (lbl !== lastAimLabel) {
+            lastAimLabel = lbl;
+            if (onAimChange) onAimChange(lbl);
+        }
+    }
+
+    function triggerCenterAimAction() {
+        if (!currentAimHit) return false;
+        return executeAimHit(currentAimHit);
+    }
 
     function onDomPointerDown(e) {
         if (e.button !== 0) return;
@@ -468,56 +651,23 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
         downPt = null;
         if (moved > 8 || dtMs > 450) return; // Was a camera drag, not a board click!
 
+        // If aiming with the central dot, trigger the aimed 3D target immediately!
+        if (currentAimHit) {
+            executeAimHit(currentAimHit);
+            return;
+        }
+
         const entry = activeBoards.get(lastActiveGame.gameId);
         if (!entry || entry.hitboxes.length === 0) return;
 
         const rect = dom.getBoundingClientRect();
-        // If pointer is locked in 1st person, raycast from center crosshair (0, 0)!
-        if (document.pointerLockElement === dom) {
-            clickNdc.set(0, 0);
-        } else {
-            clickNdc.set(
-                ((e.clientX - rect.left) / rect.width) * 2 - 1,
-                -((e.clientY - rect.top) / rect.height) * 2 + 1
-            );
-        }
+        clickNdc.set(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
         clickRay.setFromCamera(clickNdc, camera);
         const hits = clickRay.intersectObjects(entry.hitboxes, false);
-        if (hits.length === 0) return;
-
-        const hit = hits[0];
-        const ud = hit.object.userData;
-        if (!ud) return;
-
-        if (ud.type === 'ttt') {
-            onMoveAction({ gameId: ud.gameId, cell: ud.cell });
-        } else if (ud.type === 'c4') {
-            onMoveAction({ gameId: ud.gameId, col: ud.col });
-        } else if (ud.type === 'checkers') {
-            const isMinePiece = (ud.myIdx === 0) ? (ud.val === 1 || ud.val === 2) : (ud.val === 3 || ud.val === 4);
-            if (isMinePiece && ud.mustFrom < 0) {
-                chkSelected3D = (chkSelected3D === ud.idx) ? -1 : ud.idx;
-                rebuildAll3DBoards();
-            } else if (chkSelected3D >= 0) {
-                const from = chkSelected3D;
-                chkSelected3D = -1;
-                onMoveAction({ gameId: ud.gameId, from, to: ud.idx });
-            }
-        } else if (ud.type === 'ludo') {
-            onMoveAction({ gameId: ud.gameId, action: 'move', tokenIdx: ud.tokenIdx });
-        } else if (ud.type === 'carrom') {
-            // Convert clicked 3D world point to local board [-1, 1] and strike toward it!
-            const localPt = entry.group.worldToLocal(hit.point.clone());
-            const tx = localPt.x / 0.42;
-            const ty = localPt.z / 0.42;
-            const dx = (tx - ud.sx) * 2.2;
-            const dy = (ty - ud.sy) * 2.2;
-            if (Math.hypot(dx, dy) > 0.12) {
-                onMoveAction({ gameId: ud.gameId, action: 'strike', sx: +carromStrikerX.toFixed(3), vx: +dx.toFixed(3), vy: +dy.toFixed(3) });
-            }
-        } else if (ud.type === 'draw') {
-            onMoveAction({ gameId: ud.gameId, action: 'draw' });
-        }
+        if (hits.length > 0) executeAimHit(hits[0]);
     }
 
     dom.addEventListener('pointerdown', onDomPointerDown);
@@ -528,10 +678,15 @@ export function createTableGames3D(scene, camera, dom, { onMoveAction }) {
         finalizeTables,
         syncGames,
         setCarromStrikerX,
+        setCarromPower,
+        updateCenterAim,
+        triggerCenterAimAction,
         destroy() {
             dom.removeEventListener('pointerdown', onDomPointerDown);
             dom.removeEventListener('pointerup', onDomPointerUp);
             clearAllBoards();
+            scene.remove(hoverRing);
+            scene.remove(carromAimLine);
             scene.remove(rootGroup);
         }
     };

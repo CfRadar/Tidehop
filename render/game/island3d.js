@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=16';
-import { createTableGames3D } from '/game/table_games_3d.js?v=1';
+import { createTableGames3D } from '/game/table_games_3d.js?v=3';
 
 export { AVATAR_CATALOG, FACE_EXPRESSIONS };
 
@@ -818,6 +818,9 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     const tableGames3D = createTableGames3D(scene, camera, renderer.domElement, {
         onMoveAction(payload) {
             if (callbacks.onTableGameMove3D) callbacks.onTableGameMove3D(payload);
+        },
+        onAimChange(label) {
+            if (callbacks.onReticleAimChange) callbacks.onReticleAimChange(label);
         }
     });
 
@@ -1195,6 +1198,9 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     }
 
     function handleInteract() {
+        // If aiming at a 3D tabletop game piece/cell with the central dot, E performs that game action!
+        if (tableGames3D.triggerCenterAimAction()) return;
+
         if (player.seatedAt) {
             player.seatedAt = null;
             player.pos.y += 0.2;
@@ -2012,6 +2018,10 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             wardrobeMirror.visible = (md < 8.5);
         }
 
+        // Update central-dot 3D board aiming & hover preview (active in 1st person or when pointer locked!)
+        const useCenterDot = (camState.mode === 'first') || (document.pointerLockElement === dom) || Boolean(player.seatedAt && player.seatedAt.seatKind === 'table');
+        tableGames3D.updateCenterAim(useCenterDot);
+
         renderer.render(scene, camera);
     }
 
@@ -2048,6 +2058,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         triggerInteract: handleInteract,
         syncTableGames3D: (roomGames, activeGame) => tableGames3D.syncGames(roomGames, activeGame),
         setCarromStriker3D: (x) => tableGames3D.setCarromStrikerX(x),
+        setCarromPower3D: (p) => tableGames3D.setCarromPower(p),
         focusTableGameView,
         destroy() {
             cancelAnimationFrame(rafId);
