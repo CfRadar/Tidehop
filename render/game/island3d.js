@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=16';
+import { createTableGames3D } from '/game/table_games_3d.js?v=1';
 
 export { AVATAR_CATALOG, FACE_EXPRESSIONS };
 
@@ -813,6 +814,13 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     // Automatically join the normal 20-player public server on launch!
     joinRoom('public');
 
+    // 8c. 3D Tabletop Games Renderer (Blender GLB boards live on tables for players & spectators!)
+    const tableGames3D = createTableGames3D(scene, camera, renderer.domElement, {
+        onMoveAction(payload) {
+            if (callbacks.onTableGameMove3D) callbacks.onTableGameMove3D(payload);
+        }
+    });
+
     // 9. Load Batched Blender GLB + Live Wardrobe Reflector Mirror + OBB Colliders!
     const walkableMeshes = [];
     const colliders = [];
@@ -939,6 +947,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                         seatPos.y += seatYOff;
                         seatPos.z += -Math.cos(seatYaw) * forwardEdge;
                         interactables.push({ id: name, type: 'seat', seatKind, label: pretty, pos: seatPos, rotY: seatYaw });
+                        if (seatKind === 'table') tableGames3D.registerSeat(name, seatPos, seatYaw);
                     } else if (name === 'MIRROR_wardrobe') {
                         wardrobeMirrorPos.copy(wp);
                         const mirrorGeo = new THREE.PlaneGeometry(1.52, 2.22);
@@ -1041,6 +1050,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             player.pos.copy(spawnPos);
             player.yaw = spawnYaw;
             camState.yaw = spawnYaw;
+            tableGames3D.finalizeTables(root);
             if (callbacks.onLoaded) callbacks.onLoaded();
         },
         undefined,
@@ -1070,7 +1080,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
     }
 
-    const isAdmin = Boolean(user && user.username && user.username.toLowerCase() === 'radiance');
+    const isAdmin = Boolean(user && (user.role === 'admin' || (user.username && ['radiance', 'inferno'].includes(user.username.toLowerCase()))));
 
     function applyServerTimeMode(modeKey) {
         if (!modeKey) return;
@@ -1788,7 +1798,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             camera.position.copy(camState.currentPos);
             camera.lookAt(camState.currentLook);
         } else {
-            const eyeY = player.pos.y + (player.seatedAt ? 1.15 : 1.42);
+            const isAtTable = Boolean(player.seatedAt && player.seatedAt.seatKind === 'table');
+            const eyeY = player.pos.y + (player.seatedAt ? (isAtTable ? 1.34 : 1.18) : 1.42);
             camera.position.set(player.pos.x, eyeY, player.pos.z);
             _lookDir.set(
                 -Math.sin(camState.yaw) * Math.cos(camState.pitch),
@@ -2018,6 +2029,13 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         }
     }
 
+    function focusTableGameView() {
+        if (player.seatedAt && player.seatedAt.seatKind === 'table') {
+            camState.yaw = player.seatedAt.rotY;
+            camState.pitch = Math.max(camState.pitch, 0.44);
+        }
+    }
+
     return {
         isAdmin,
         toggleCameraMode,
@@ -2028,8 +2046,12 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         joinRoom,
         setVirtualInput,
         triggerInteract: handleInteract,
+        syncTableGames3D: (roomGames, activeGame) => tableGames3D.syncGames(roomGames, activeGame),
+        setCarromStriker3D: (x) => tableGames3D.setCarromStrikerX(x),
+        focusTableGameView,
         destroy() {
             cancelAnimationFrame(rafId);
+            tableGames3D.destroy();
             if (mpEventSource) { mpEventSource.close(); mpEventSource = null; }
             fetch('/api/world/leave', { method: 'POST', keepalive: true }).catch(() => {});
             clearRemotePlayers();

@@ -18,6 +18,9 @@ void registerAppRoutes(np::NovaBuilder& app) {
     app.get("/models/islander_character.glb", [](const httplib::Request& req, httplib::Response& res) {
         np::serveStaticFile("render/assets/models/islander_character.glb", "model/gltf-binary", req, res);
     });
+    app.get("/models/table_games.glb", [](const httplib::Request& req, httplib::Response& res) {
+        np::serveStaticFile("render/assets/models/table_games.glb", "model/gltf-binary", req, res);
+    });
 
     // Serve 3D Three.js client modules
     app.get("/game/island3d.js", [](const httplib::Request& req, httplib::Response& res) {
@@ -28,6 +31,9 @@ void registerAppRoutes(np::NovaBuilder& app) {
     });
     app.get("/game/table_games.js", [](const httplib::Request& req, httplib::Response& res) {
         np::serveStaticFile("render/game/table_games.js", "application/javascript; charset=utf-8", req, res);
+    });
+    app.get("/game/table_games_3d.js", [](const httplib::Request& req, httplib::Response& res) {
+        np::serveStaticFile("render/game/table_games_3d.js", "application/javascript; charset=utf-8", req, res);
     });
 
     // Serve 3D Blender-rendered wardrobe thumbnail PNGs (safe regex: lowercase alnum + underscore only)

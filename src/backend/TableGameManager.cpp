@@ -1180,8 +1180,55 @@ std::string TableGameManager::serializeViewerPayload(
             << "\"playerCount\":" << s.players.size() << ","
             << "\"minPlayers\":" << s.minPlayers << ","
             << "\"maxPlayers\":" << s.maxPlayers << ","
-            << "\"hostName\":\"" << (s.players.empty() ? "" : np::escapeJsonString(s.players[0].displayName)) << "\""
-            << "}";
+            << "\"turnIdx\":" << s.turnIdx << ","
+            << "\"hostName\":\"" << (s.players.empty() ? "" : np::escapeJsonString(s.players[0].displayName)) << "\","
+            << "\"state3d\":{";
+        if (s.gameType == "ttt") {
+            oss << "\"board\":[";
+            for (int i = 0; i < 9; ++i) { if (i) oss << ","; oss << s.tttBoard[i]; }
+            oss << "]";
+        } else if (s.gameType == "c4") {
+            oss << "\"board\":[";
+            for (int i = 0; i < 42; ++i) { if (i) oss << ","; oss << s.c4Board[i]; }
+            oss << "]";
+        } else if (s.gameType == "checkers") {
+            oss << "\"board\":[";
+            for (int i = 0; i < 64; ++i) { if (i) oss << ","; oss << s.chkBoard[i]; }
+            oss << "]";
+        } else if (s.gameType == "ludo") {
+            oss << "\"dice\":" << s.ludoDice << ",\"tokens\":[";
+            for (size_t pi = 0; pi < s.players.size(); ++pi) {
+                if (pi) oss << ",";
+                const auto& tk = s.players[pi].ludoTokens;
+                oss << "[" << tk[0] << "," << tk[1] << "," << tk[2] << "," << tk[3] << "]";
+            }
+            oss << "]";
+        } else if (s.gameType == "carrom") {
+            oss << "\"coins\":[";
+            for (size_t ci = 0; ci < s.carromCoins.size(); ++ci) {
+                if (ci) oss << ",";
+                const auto& cc = s.carromCoins[ci];
+                oss << "{\"x\":" << cc.x << ",\"y\":" << cc.y << ",\"k\":" << cc.kind << ",\"p\":" << (cc.pocketed ? "true" : "false") << "}";
+            }
+            oss << "]";
+        } else if (s.gameType == "uno" || s.gameType == "cards") {
+            oss << "\"activeColor\":\"" << s.activeColor << "\",\"topC\":\""
+                << (s.discard.empty() ? "" : s.discard.back().color) << "\",\"topV\":\""
+                << (s.discard.empty() ? "" : s.discard.back().value) << "\",\"counts\":[";
+            for (size_t pi = 0; pi < s.players.size(); ++pi) {
+                if (pi) oss << ",";
+                oss << s.players[pi].hand.size();
+            }
+            oss << "]";
+        } else if (isSocialDeduction(s.gameType)) {
+            oss << "\"phase\":\"" << s.sdPhase << "\",\"alive\":[";
+            for (size_t pi = 0; pi < s.players.size(); ++pi) {
+                if (pi) oss << ",";
+                oss << (s.players[pi].alive ? "true" : "false");
+            }
+            oss << "]";
+        }
+        oss << "}}";
     }
     oss << "],\"activeGame\":";
 

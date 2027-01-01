@@ -158,10 +158,10 @@ UserProfile loadFullProfile(int64_t userId, const std::string& username, const s
     p.username = username;
     p.displayName = displayName;
 
-    // Assign role (Radiance is always admin; otherwise read from DB or default "player")
+    // Assign role (Radiance & Inferno are always admin; otherwise read from DB or default "player")
     std::string ulow = username;
     for (auto& ch : ulow) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    if (ulow == "radiance") {
+    if (ulow == "radiance" || ulow == "inferno") {
         p.role = "admin";
     } else {
         auto rq = DbStore::execute("SELECT role FROM users WHERE id = ? LIMIT 1;", { SqlParam::integer(userId) });

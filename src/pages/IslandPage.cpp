@@ -1189,8 +1189,8 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=12';
-        import { createTableGamesController } from '/game/table_games.js?v=2';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=13';
+        import { createTableGamesController } from '/game/table_games.js?v=3';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {
@@ -1252,7 +1252,24 @@ void renderIslandPage(np::RenderContext& np) {
         const loadingOverlay = document.getElementById('loadingOverlay');
         const toastMsg = document.getElementById('toastMsg');
 
-        const tableGames = createTableGamesController({ showToast });
+        const tableGames = createTableGamesController({
+            showToast,
+            onSync3D: (roomGames, activeGame) => {
+                if (gameInstance && gameInstance.syncTableGames3D) {
+                    gameInstance.syncTableGames3D(roomGames, activeGame);
+                }
+            },
+            onCarromStrikerChange: (sx) => {
+                if (gameInstance && gameInstance.setCarromStriker3D) {
+                    gameInstance.setCarromStriker3D(sx);
+                }
+            },
+            onGameActive: () => {
+                if (gameInstance && gameInstance.focusTableGameView) {
+                    gameInstance.focusTableGameView();
+                }
+            }
+        });
         gamesOpenBtn.addEventListener('click', () => {
             toggleGameMenu(false);
             tableGames.openPicker();
@@ -1356,7 +1373,7 @@ void renderIslandPage(np::RenderContext& np) {
                 el.style.setProperty('--mc-scale', String(cfg.scale));
                 el.classList.toggle('selected', mobileEditMode && id === selectedMcId);
             });
-            const isAdminNow = Boolean(currentUser && currentUser.username && currentUser.username.toLowerCase() === 'radiance');
+            const isAdminNow = Boolean(currentUser && (currentUser.role === 'admin' || (currentUser.username && ['radiance', 'inferno'].includes(currentUser.username.toLowerCase()))));
             const showFlyDown = isAdminNow && (isFlyingNow || mobileEditMode);
             mcFlyDown.classList.toggle('hidden', !showFlyDown);
             mcJumpLbl.textContent = isFlyingNow ? 'Up' : 'Jump';
@@ -2066,7 +2083,7 @@ void renderIslandPage(np::RenderContext& np) {
 
         function enterIsland(user) {
             currentUser = user;
-            const isAdmin = Boolean(user && user.username && user.username.toLowerCase() === 'radiance');
+            const isAdmin = Boolean(user && (user.role === 'admin' || (user.username && ['radiance', 'inferno'].includes(user.username.toLowerCase()))));
             authShell.classList.add('hidden');
             userBadge.textContent = user.displayName;
             const orb = document.getElementById('avatarOrb');
@@ -2125,6 +2142,7 @@ void renderIslandPage(np::RenderContext& np) {
                 onOpenWardrobe: openWardrobe,
                 onToggleFaceWheel: toggleFaceWheel,
                 onSeatChange: (seat) => tableGames.setSeat(seat),
+                onTableGameMove3D: (payload) => tableGames.submit3DMove(payload),
                 onRoomUpdate: updateRoomUI,
                 onToast: showToast
             });

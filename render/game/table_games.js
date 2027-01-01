@@ -78,7 +78,7 @@ function roleBadgeText(role) {
     return map[role] || role || 'Hidden';
 }
 
-export function createTableGamesController({ showToast }) {
+export function createTableGamesController({ showToast, onSync3D, onCarromStrikerChange, onGameActive }) {
     let es = null;
     let roomGames = [];
     let activeGame = null;
@@ -89,6 +89,8 @@ export function createTableGamesController({ showToast }) {
     let activeUser = null;
     let carromSx = 0.0;
     let hideSecretRole = false;
+    let force2DBoard = false;
+    let prevActiveGameId = '';
 
     // --- Minimal Scoped CSS ---
     if (!document.getElementById('tg-styles')) {
@@ -145,13 +147,33 @@ export function createTableGamesController({ showToast }) {
             .tg-mini-sec { background: rgba(140,90,60,0.15); color: #2f241c; }
             .tg-mini-sec:hover { background: rgba(140,90,60,0.24); }
 
-            /* Compact Board Overlay (2P, Ludo, Carrom, Mafia/Werewolf) */
+            /* Compact Board Overlay (2D fallback & Mafia/Werewolf) */
             #tgBoardOverlay {
                 position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 38;
                 width: min(344px, calc(100vw - 18px)); max-height: calc(100vh - 36px); overflow-y: auto;
                 background: rgba(255,250,242,0.94); border: 1px solid rgba(140,90,60,0.24);
                 border-radius: 20px; padding: 12px; box-shadow: 0 20px 50px rgba(26,18,12,0.32);
                 backdrop-filter: blur(14px); color: #2f241c;
+            }
+            #tgBoardOverlay.tg-dock-left {
+                left: 16px; transform: none; width: min(296px, calc(100vw - 32px));
+            }
+            /* Ultra-Minimal 3D Tabletop HUD Strip (keeps 1st-person 3D board 100% visible!) */
+            #tg3dTopPill {
+                position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 38;
+                display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+                max-width: calc(100vw - 130px); padding: 6px 12px; border-radius: 999px;
+                background: rgba(255,250,242,0.92); border: 1px solid rgba(140,90,60,0.22);
+                box-shadow: 0 8px 24px rgba(26,18,12,0.22); backdrop-filter: blur(10px);
+                color: #2f241c; font-size: 0.78rem; font-weight: 800;
+            }
+            #tg3dBotBar {
+                position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 38;
+                display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+                max-width: calc(100vw - 24px); padding: 8px 14px; border-radius: 999px;
+                background: rgba(255,250,242,0.92); border: 1px solid rgba(140,90,60,0.22);
+                box-shadow: 0 10px 28px rgba(26,18,12,0.24); backdrop-filter: blur(10px);
+                color: #2f241c; font-size: 0.76rem; font-weight: 800;
             }
             .tg-turn-pill {
                 font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 999px;
@@ -301,6 +323,14 @@ export function createTableGamesController({ showToast }) {
     const cardEl = document.createElement('div');
     cardEl.id = 'tgCardOverlay'; cardEl.className = 'tg-hidden';
     document.body.appendChild(cardEl);
+
+    const top3dEl = document.createElement('div');
+    top3dEl.id = 'tg3dTopPill'; top3dEl.className = 'tg-hidden';
+    document.body.appendChild(top3dEl);
+
+    const bot3dEl = document.createElement('div');
+    bot3dEl.id = 'tg3dBotBar'; bot3dEl.className = 'tg-hidden';
+    document.body.appendChild(bot3dEl);
 
     async function postGame(url, body) {
         try {
@@ -874,7 +904,91 @@ export function createTableGamesController({ showToast }) {
         });
     }
 
+    // --- Ultra-Minimal 3D Tabletop HUD (play directly on the 3D Blender board in 1st or 3rd person!) ---
+    function renderMinimal3DHud(g) {
+        boardEl.classList.add('tg-hidden');
+        cardEl.classList.add('tg-hidden');
+        top3dEl.classList.remove('tg-hidden');
+
+        const m = GAME_META[g.gameType] || { ico: '🎮', name: g.gameType };
+        const isHost = (g.myIdx === 0);
+        const isMyTurn = (g.status === 'playing' && g.turnIdx === g.myIdx);
+        const turnName = g.players[g.turnIdx] ? g.players[g.turnIdx].name : '...';
+
+        let statusText = `Waiting (${g.players.length}/${g.maxPlayers})`;
+        let pillCls = '';
+        if (g.status === 'playing') {
+            statusText = isMyTurn ? 'Your Turn' : (turnName + "'s Turn");
+            pillCls = isMyTurn ? 'mine' : '';
+        } else if (g.status === 'finished') {
+            statusText = g.isDraw ? 'Draw!' : (g.winnerId === activeUser?.id ? 'You Win!' : (g.note || 'Game Over'));
+            pillCls = 'win';
+        }
+
+        const scoresHtml = (g.gameType === 'carrom')
+            ? g.players.map((p) => `<span class="tg-score-chip">${p.name}: ${p.score || 0}</span>`).join('')
+            : '';
+
+        top3dEl.innerHTML = `
+            <span>${m.ico} ${m.name}</span>
+            <span class="tg-turn-pill ${pillCls}">${statusText}</span>
+            ${scoresHtml}
+            <button type="button" class="tg-mini tg-mini-sec" id="tgSwitch2D" title="Toggle 2D Fallback">2D</button>
+            <button type="button" class="tg-x" id="tgLeave3D" title="Leave">&times;</button>
+        `;
+        top3dEl.querySelector('#tgLeave3D')?.addEventListener('click', () => postGame('/api/games/leave', { gameId: g.gameId }));
+        top3dEl.querySelector('#tgSwitch2D')?.addEventListener('click', () => { force2DBoard = true; renderAll(); });
+
+        // Bottom contextual micro-bar
+        let botHtml = '';
+        if (g.status === 'waiting') {
+            botHtml = `<span>Players: ${g.players.map((p) => p.name).join(', ')}</span>`
+                + (isHost && g.maxPlayers > 2 ? `<button type="button" class="tg-mini" id="tg3dStart" ${g.players.length < g.minPlayers ? 'disabled' : ''}>Start ${m.name}</button>` : '');
+        } else if (g.status === 'finished') {
+            botHtml = `<span>${g.note || 'Match finished!'}</span>
+                <button type="button" class="tg-mini" id="tg3dRematch">Play Again</button>
+                <button type="button" class="tg-mini tg-mini-sec" id="tg3dExit">Leave</button>`;
+        } else if (g.gameType === 'ludo') {
+            botHtml = `
+                <button type="button" class="tg-mini" id="tg3dRoll" ${(!isMyTurn || g.rolled) ? 'disabled' : ''}>🎲 Roll Dice</button>
+                ${g.dice ? `<span>Rolled: ${g.dice}</span>` : ''}
+                ${g.note ? `<span style="color:#6f5b4b;">${g.note}</span>` : ''}
+            `;
+        } else if (g.gameType === 'carrom') {
+            botHtml = isMyTurn
+                ? `<span>Striker</span><input type="range" id="tg3dCarSlide" min="-0.60" max="0.60" step="0.02" value="${carromSx}" style="width:120px;accent-color:#3e6b48;"/><span>Click on 3D board to shoot!</span>`
+                : `<span>${g.note || (turnName + ' is aiming...')}</span>`;
+        } else {
+            botHtml = `<span>${isMyTurn ? 'Click directly on the 3D board to play!' : (g.note || ('Watching ' + turnName + '...'))}</span>`;
+        }
+
+        if (botHtml) {
+            bot3dEl.innerHTML = botHtml;
+            bot3dEl.classList.remove('tg-hidden');
+            bot3dEl.querySelector('#tg3dStart')?.addEventListener('click', () => postGame('/api/games/start', { gameId: g.gameId }));
+            bot3dEl.querySelector('#tg3dRematch')?.addEventListener('click', () => postGame('/api/games/rematch', { gameId: g.gameId }));
+            bot3dEl.querySelector('#tg3dExit')?.addEventListener('click', () => postGame('/api/games/leave', { gameId: g.gameId }));
+            bot3dEl.querySelector('#tg3dRoll')?.addEventListener('click', () => postGame('/api/games/move', { gameId: g.gameId, action: 'roll' }));
+            const sl = bot3dEl.querySelector('#tg3dCarSlide');
+            if (sl) sl.addEventListener('input', () => {
+                carromSx = parseFloat(sl.value);
+                if (onCarromStrikerChange) onCarromStrikerChange(carromSx);
+            });
+        } else {
+            bot3dEl.classList.add('tg-hidden');
+        }
+    }
+
     function renderAll() {
+        if (onSync3D) onSync3D(roomGames, activeGame);
+
+        const curGid = activeGame ? activeGame.gameId : '';
+        if (curGid && curGid !== prevActiveGameId) {
+            force2DBoard = false;
+            if (onGameActive) onGameActive(activeGame);
+        }
+        prevActiveGameId = curGid;
+
         if (activeUser && currentSeat && currentSeat.tableId && !activeGame && !pickerOpen) {
             const waitingHere = roomGames.find((g) => g.tableId === currentSeat.tableId && g.status === 'waiting' && g.playerCount < g.maxPlayers);
             if (waitingHere) {
@@ -893,10 +1007,25 @@ export function createTableGamesController({ showToast }) {
         if (!activeGame) {
             boardEl.classList.add('tg-hidden');
             cardEl.classList.add('tg-hidden');
-            chkSelected = -1; pendingWildIdx = -1;
+            top3dEl.classList.add('tg-hidden');
+            bot3dEl.classList.add('tg-hidden');
+            chkSelected = -1; pendingWildIdx = -1; force2DBoard = false;
         } else if (activeGame.gameType === 'uno' || activeGame.gameType === 'cards') {
+            top3dEl.classList.add('tg-hidden');
+            bot3dEl.classList.add('tg-hidden');
             renderCardGame(activeGame);
+        } else if (activeGame.gameType === 'mafia' || activeGame.gameType === 'werewolf') {
+            top3dEl.classList.add('tg-hidden');
+            bot3dEl.classList.add('tg-hidden');
+            boardEl.classList.add('tg-dock-left');
+            renderBoardOverlay(activeGame);
+        } else if (currentSeat && currentSeat.tableId && !force2DBoard) {
+            // Seated at a 3D table -> play directly on the 3D Blender board in 1st or 3rd person!
+            renderMinimal3DHud(activeGame);
         } else {
+            top3dEl.classList.add('tg-hidden');
+            bot3dEl.classList.add('tg-hidden');
+            boardEl.classList.remove('tg-dock-left');
             renderBoardOverlay(activeGame);
         }
     }
@@ -935,5 +1064,9 @@ export function createTableGamesController({ showToast }) {
 
     function isOpen() { return pickerOpen || Boolean(activeGame); }
 
-    return { start, stop, setSeat, openPicker, closePicker, isOpen };
+    function submit3DMove(payload) {
+        return postGame('/api/games/move', payload);
+    }
+
+    return { start, stop, setSeat, openPicker, closePicker, isOpen, submit3DMove };
 }
