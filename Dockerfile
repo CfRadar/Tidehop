@@ -37,10 +37,10 @@ WORKDIR /app
 # Copy C++ source code and static assets
 COPY . .
 
-# Clean any host-copied build/ directory and compile NovaCPP in Release mode
+# Clean any host-copied build/ directory and compile NovaCPP with bounded parallelism (prevents 8GB+ OOM on many-core cloud builders!)
 RUN rm -rf build \
-    && cmake -B build -DCMAKE_BUILD_TYPE=Release -DNOVACPP_BUILD_TESTS=OFF \
-    && cmake --build build --target NovaCPP --parallel
+    && cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" -DNOVACPP_BUILD_TESTS=OFF \
+    && cmake --build build --target NovaCPP --parallel 2
 
 
 # ==========================================
