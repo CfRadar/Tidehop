@@ -1100,7 +1100,22 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     function toggleCameraMode() { setCameraMode(camState.mode === 'third' ? 'first' : 'third'); }
 
     const keys = {};
+    const virtualInput = { x: 0, y: 0, jump: false, flyDown: false };
     let nearestInteractable = null;
+
+    function setVirtualInput(partial) {
+        if (!partial) return;
+        if (typeof partial.x === 'number') virtualInput.x = Math.max(-1, Math.min(1, partial.x));
+        if (typeof partial.y === 'number') virtualInput.y = Math.max(-1, Math.min(1, partial.y));
+        if (typeof partial.jump === 'boolean') {
+            if (partial.jump && !virtualInput.jump && player.seatedAt) {
+                player.seatedAt = null;
+                player.velY = 5.5;
+            }
+            virtualInput.jump = partial.jump;
+        }
+        if (typeof partial.flyDown === 'boolean') virtualInput.flyDown = partial.flyDown;
+    }
 
     function getSeatOccupant(seatItem) {
         if (!seatItem) return null;
@@ -1202,6 +1217,66 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         renderer.setSize(window.innerWidth, window.innerHeight);
     }
 
+    // Multi-touch camera look (1 finger on canvas) + pinch-to-zoom (2 fingers on canvas)
+    const canvasTouches = new Map();
+    let pinchLastDist = 0;
+
+    function onTouchStart(e) {
+        if (e.target !== dom) return;
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            const tc = e.changedTouches[i];
+            canvasTouches.set(tc.identifier, { x: tc.clientX, y: tc.clientY });
+        }
+        if (canvasTouches.size === 2) {
+            const pts = Array.from(canvasTouches.values());
+            pinchLastDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        }
+    }
+
+    function onTouchMove(e) {
+        let relevant = false;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            if (canvasTouches.has(e.changedTouches[i].identifier)) { relevant = true; break; }
+        }
+        if (!relevant) return;
+        e.preventDefault();
+
+        if (canvasTouches.size === 1) {
+            const tc = e.changedTouches[0];
+            const prev = canvasTouches.get(tc.identifier);
+            if (prev) {
+                const dx = tc.clientX - prev.x;
+                const dy = tc.clientY - prev.y;
+                prev.x = tc.clientX;
+                prev.y = tc.clientY;
+                camState.yaw -= dx * 0.0065;
+                camState.pitch += dy * 0.0052;
+                camState.pitch = Math.max(camState.mode === 'first' ? -1.15 : -0.18, Math.min(1.18, camState.pitch));
+            }
+        } else if (canvasTouches.size >= 2) {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const tc = e.changedTouches[i];
+                const prev = canvasTouches.get(tc.identifier);
+                if (prev) { prev.x = tc.clientX; prev.y = tc.clientY; }
+            }
+            const pts = Array.from(canvasTouches.values());
+            const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            if (pinchLastDist > 0 && camState.mode === 'third') {
+                const delta = pinchLastDist - dist;
+                camState.distance = Math.max(3.8, Math.min(18.0, camState.distance + delta * 0.025));
+            }
+            pinchLastDist = dist;
+        }
+    }
+
+    function onTouchEnd(e) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            canvasTouches.delete(e.changedTouches[i].identifier);
+        }
+        if (canvasTouches.size < 2) pinchLastDist = 0;
+    }
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     dom.addEventListener('mousedown', onMouseDown);
@@ -1209,6 +1284,10 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     window.addEventListener('mousemove', onMouseMove);
     dom.addEventListener('wheel', onWheel, { passive: true });
     dom.addEventListener('contextmenu', onContextMenu);
+    dom.addEventListener('touchstart', onTouchStart, { passive: false });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd);
+    window.addEventListener('touchcancel', onTouchEnd);
     window.addEventListener('resize', onResize);
 
     const raycaster = new THREE.Raycaster();
@@ -1482,14 +1561,26 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         if (keys['KeyA'] || keys['ArrowLeft'])  moveX -= 1;
         if (keys['KeyD'] || keys['ArrowRight']) moveX += 1;
 
-        // Pressing WASD while seated smoothly stands you up!
-        if (player.seatedAt && (moveX !== 0 || moveZ !== 0)) {
+        const joyMag = Math.hypot(virtualInput.x, virtualInput.y);
+        let analogThrottle = 1.0;
+        if (moveX === 0 && moveZ === 0 && joyMag > 0.12) {
+            moveX = virtualInput.x;
+            moveZ = virtualInput.y;
+            analogThrottle = Math.min(1.0, (joyMag - 0.10) / 0.90);
+        }
+
+        const jumpHeld = Boolean(keys['Space'] || virtualInput.jump);
+        const flyDownHeld = Boolean(keys['KeyQ'] || keys['KeyC'] || virtualInput.flyDown);
+        const isJogging = Boolean(keys['ShiftLeft'] || keys['ShiftRight'] || joyMag > 0.80);
+
+        // Pressing WASD or pushing joystick while seated smoothly stands you up!
+        if (player.seatedAt && (Math.hypot(moveX, moveZ) > 0.25)) {
             player.seatedAt = null;
         }
 
         let isMoving = false;
         if (player.flying) {
-            const flySpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 22.0 : 12.0;
+            const flySpeed = isJogging ? 22.0 : 12.0;
             if (moveX !== 0 || moveZ !== 0) {
                 isMoving = true;
                 const len = Math.hypot(moveX, moveZ);
@@ -1498,24 +1589,24 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 const cosY = Math.cos(camState.yaw);
                 const wx = moveX * cosY + moveZ * sinY;
                 const wz = -moveX * sinY + moveZ * cosY;
-                player.pos.x += wx * flySpeed * dt;
-                player.pos.z += wz * flySpeed * dt;
+                player.pos.x += wx * flySpeed * analogThrottle * dt;
+                player.pos.z += wz * flySpeed * analogThrottle * dt;
                 const targetYaw = Math.atan2(-wx, -wz);
                 let diff = targetYaw - player.yaw;
                 while (diff > Math.PI) diff -= Math.PI * 2;
                 while (diff < -Math.PI) diff += Math.PI * 2;
                 player.yaw += diff * Math.min(1, dt * 12);
             }
-            if (keys['Space']) player.pos.y += flySpeed * 0.75 * dt;
-            if (keys['KeyQ'] || keys['KeyC']) {
+            if (jumpHeld) player.pos.y += flySpeed * 0.75 * dt;
+            if (flyDownHeld) {
                 player.pos.y = Math.max(-1.0, player.pos.y - flySpeed * 0.75 * dt);
             }
             if (camState.mode === 'first') player.yaw = camState.yaw;
             player.inWater = false;
             wadeRipple.visible = false;
         } else if (!player.seatedAt) {
-            const baseSpeed = (keys['ShiftLeft'] || keys['ShiftRight']) ? 8.6 : 5.4;
-            const speed = player.inWater ? baseSpeed * 0.72 : baseSpeed;
+            const baseSpeed = isJogging ? 8.6 : 5.4;
+            const speed = (player.inWater ? baseSpeed * 0.72 : baseSpeed) * analogThrottle;
             if (moveX !== 0 || moveZ !== 0) {
                 isMoving = true;
                 const len = Math.hypot(moveX, moveZ);
@@ -1548,7 +1639,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             if (player.onGround) player.coyoteTimer = 0.12;
             else player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
 
-            if (keys['Space'] && player.coyoteTimer > 0) {
+            if (jumpHeld && player.coyoteTimer > 0) {
                 player.velY = player.inWater ? 5.6 : 7.0;
                 player.onGround = false;
                 player.coyoteTimer = 0;
@@ -1600,7 +1691,6 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         avatar.group.rotation.y = player.yaw;
         avatar.bodyVis.scale.set(1.0 / Math.sqrt(player.squash), player.squash, 1.0 / Math.sqrt(player.squash));
 
-        const isJogging = Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
         if (!player.seatedAt && isMoving && player.onGround) {
             player.walkPhase += dt * (isJogging ? 13.5 : 9.2);
         }
@@ -1830,6 +1920,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         setAvatar,
         focusAvatarPreview,
         joinRoom,
+        setVirtualInput,
+        triggerInteract: handleInteract,
         destroy() {
             cancelAnimationFrame(rafId);
             if (mpEventSource) { mpEventSource.close(); mpEventSource = null; }
@@ -1842,6 +1934,10 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             window.removeEventListener('mousemove', onMouseMove);
             dom.removeEventListener('wheel', onWheel);
             dom.removeEventListener('contextmenu', onContextMenu);
+            dom.removeEventListener('touchstart', onTouchStart);
+            window.removeEventListener('touchmove', onTouchMove);
+            window.removeEventListener('touchend', onTouchEnd);
+            window.removeEventListener('touchcancel', onTouchEnd);
             window.removeEventListener('resize', onResize);
             renderer.dispose();
         }

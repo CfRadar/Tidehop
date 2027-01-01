@@ -36,6 +36,10 @@ void renderIslandPage(np::RenderContext& np) {
             position: fixed;
             inset: 0;
             z-index: 1;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
         }
         .imagica-topbar {
             position: fixed;
@@ -498,6 +502,38 @@ void renderIslandPage(np::RenderContext& np) {
             background: #ffffff;
             transform: scale(1.06);
         }
+        #touchQuickToggleBtn {
+            position: fixed;
+            top: 16px;
+            right: 66px;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            border: 1px solid var(--cozy-border);
+            background: rgba(255, 248, 238, 0.86);
+            color: var(--cozy-ink);
+            font-size: 1.05rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 32;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 6px 20px rgba(47, 36, 28, 0.16);
+            transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+        }
+        #touchQuickToggleBtn:hover {
+            transform: scale(1.06);
+            background: #ffffff;
+        }
+        #touchQuickToggleBtn.active {
+            background: var(--cozy-pine);
+            color: #ffffff;
+            border-color: var(--cozy-pine);
+        }
+        #touchQuickToggleBtn.active:hover {
+            background: var(--cozy-pine-hover);
+        }
         @keyframes menuPop {
             from { opacity: 0; transform: translateY(-8px) scale(0.97); }
             to   { opacity: 1; transform: translateY(0) scale(1); }
@@ -781,11 +817,201 @@ void renderIslandPage(np::RenderContext& np) {
             color: var(--cozy-muted);
             margin-top: 2px;
         }
+        /* Mobile Touch Controls & Rearrangeable Layout Editor */
+        #mobileHud {
+            position: fixed;
+            inset: 0;
+            z-index: 26;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            touch-action: none;
+        }
+        #mobileHud.edit-mode {
+            pointer-events: auto;
+            background:
+                linear-gradient(to right, rgba(255, 248, 238, 0.14) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 248, 238, 0.14) 1px, transparent 1px),
+                rgba(20, 15, 11, 0.34);
+            background-size: 44px 44px, 44px 44px, 100% 100%;
+        }
+        .mc-item {
+            position: fixed;
+            pointer-events: auto;
+            touch-action: none;
+            transform: translate(-50%, -50%) scale(var(--mc-scale, 1));
+            opacity: var(--mc-opacity, 0.88);
+            transition: box-shadow 0.14s ease, border-color 0.14s ease;
+        }
+        #mobileHud.edit-mode .mc-item {
+            cursor: grab;
+            outline: 2px dashed rgba(255, 248, 238, 0.82);
+            outline-offset: 6px;
+            border-radius: 50%;
+            opacity: 1 !important;
+        }
+        #mobileHud.edit-mode .mc-item.selected {
+            outline: 3px solid #ffd447;
+            box-shadow: 0 0 0 8px rgba(255, 212, 71, 0.25);
+        }
+        #mobileHud.edit-mode .mc-item:active {
+            cursor: grabbing;
+        }
+        .mc-joy-base {
+            width: 126px;
+            height: 126px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(255, 248, 238, 0.18) 0%, rgba(255, 248, 238, 0.30) 68%, rgba(47, 36, 28, 0.28) 100%);
+            border: 2.5px solid rgba(255, 248, 238, 0.62);
+            box-shadow: 0 10px 28px rgba(25, 18, 12, 0.28), inset 0 0 18px rgba(255, 248, 238, 0.18);
+            backdrop-filter: blur(6px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .mc-joy-ring {
+            position: absolute;
+            width: 96px;
+            height: 96px;
+            border-radius: 50%;
+            border: 1.5px dashed rgba(255, 248, 238, 0.38);
+            pointer-events: none;
+        }
+        .mc-joy-knob {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 32%, #fffdf8 0%, #f5e2c6 62%, #d8b58a 100%);
+            border: 2.5px solid rgba(62, 107, 72, 0.85);
+            box-shadow: 0 6px 18px rgba(25, 18, 12, 0.38);
+            pointer-events: none;
+            transform: translate3d(0, 0, 0);
+            transition: transform 0.06s ease-out;
+        }
+        .mc-joy-base.active .mc-joy-knob {
+            transition: none;
+            border-color: #ffd447;
+            box-shadow: 0 6px 22px rgba(255, 212, 71, 0.45);
+        }
+        .mc-btn {
+            border-radius: 50%;
+            border: 2.5px solid rgba(255, 248, 238, 0.72);
+            background: rgba(47, 36, 28, 0.52);
+            color: #fff8ee;
+            backdrop-filter: blur(8px);
+            box-shadow: 0 8px 22px rgba(20, 14, 10, 0.32);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 1px;
+            cursor: pointer;
+            font-family: inherit;
+            padding: 0;
+        }
+        .mc-btn:active, .mc-btn.pressed {
+            background: rgba(62, 107, 72, 0.88);
+            border-color: #ffd447;
+            transform: translate(-50%, -50%) scale(calc(var(--mc-scale, 1) * 0.93));
+        }
+        .mc-btn-lg { width: 72px; height: 72px; }
+        .mc-btn-md { width: 62px; height: 62px; }
+        .mc-btn-sm { width: 52px; height: 52px; }
+        .mc-btn-ico { font-size: 1.28rem; line-height: 1; pointer-events: none; }
+        .mc-btn-lbl { font-size: 0.58rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.92; pointer-events: none; }
+        .mc-btn.glow {
+            background: rgba(62, 107, 72, 0.90);
+            border-color: #ffd447;
+            box-shadow: 0 0 0 5px rgba(255, 212, 71, 0.28), 0 10px 24px rgba(20, 14, 10, 0.35);
+        }
+        #layoutEditorBar {
+            position: fixed;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 45;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+            justify-content: center;
+            max-width: calc(100vw - 24px);
+            padding: 10px 14px;
+            border-radius: 20px;
+            background: rgba(255, 248, 238, 0.96);
+            border: 1.5px solid var(--cozy-border);
+            box-shadow: 0 16px 42px rgba(30, 20, 12, 0.32);
+            backdrop-filter: blur(14px);
+        }
+        .le-tag {
+            font-size: 0.76rem;
+            font-weight: 800;
+            color: var(--cozy-ink);
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(62, 107, 72, 0.14);
+            white-space: nowrap;
+        }
+        .le-slider-grp {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--cozy-muted);
+        }
+        .le-slider-grp input[type="range"] {
+            width: 82px;
+            accent-color: var(--cozy-pine);
+            cursor: pointer;
+        }
+        .le-actions {
+            display: flex;
+            gap: 6px;
+        }
+        .le-btn {
+            border: none;
+            border-radius: 10px;
+            padding: 7px 11px;
+            font-size: 0.74rem;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        .le-btn-reset { background: rgba(140, 90, 60, 0.14); color: var(--cozy-ink); }
+        .le-btn-done  { background: var(--cozy-pine); color: #ffffff; }
+        .gm-mobile-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+        .gm-mobile-btn {
+            padding: 8px 9px;
+            border-radius: 12px;
+            border: 1px solid rgba(140, 90, 60, 0.16);
+            background: rgba(255, 255, 255, 0.92);
+            color: var(--cozy-ink);
+            font-size: 0.73rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-align: center;
+        }
+        .gm-mobile-btn:hover { background: #ffffff; }
+        .gm-mobile-btn.active {
+            background: rgba(62, 107, 72, 0.14);
+            border-color: var(--cozy-pine);
+            color: var(--cozy-pine);
+        }
+        @media (max-width: 640px) {
+            #gameMenu { width: min(304px, calc(100vw - 24px)); right: 12px; max-height: calc(100vh - 82px); overflow-y: auto; }
+            #interactPrompt { bottom: auto; top: 68px; font-size: 0.84rem; padding: 7px 14px; }
+        }
         .hidden { display: none !important; }
     </style>
 
     <div id="canvasMount"></div>
 
+    <button type="button" id="touchQuickToggleBtn" class="hidden" title="Toggle Touch Controls">&#128241;</button>
     <button type="button" id="menuToggleBtn" class="hidden" title="Menu (Esc)">&#9776;</button>
 
     <aside id="gameMenu" class="hidden">
@@ -842,6 +1068,10 @@ void renderIslandPage(np::RenderContext& np) {
             <button type="button" class="gm-btn" id="timeToggleBtn"><span>&#127780;&#65039; Sky: Real-Time</span><kbd class="gm-kbd">T</kbd></button>
             <button type="button" class="gm-btn" id="flyToggleBtn"><span>&#128330;&#65039; Fly Mode: OFF</span><kbd class="gm-kbd">F</kbd></button>
         </div>
+        <div class="gm-mobile-row">
+            <button type="button" class="gm-mobile-btn" id="mobileCtrlToggleBtn">&#128241; Touch: Auto</button>
+            <button type="button" class="gm-mobile-btn" id="editControlsBtn">&#127899;&#65039; Edit Layout</button>
+        </div>
         <div class="gm-keys">
             <div class="gm-key-item"><kbd class="gm-kbd">WASD</kbd> Move</div>
             <div class="gm-key-item"><kbd class="gm-kbd">Shift</kbd> Jog</div>
@@ -888,6 +1118,49 @@ void renderIslandPage(np::RenderContext& np) {
     <div id="loadingOverlay" class="hidden">Loading cozy 3D Middle Island...</div>
     <div id="interactPrompt" class="hidden"></div>
     <div id="toastMsg" class="hidden"></div>
+
+    <!-- Mobile Touch HUD (Rearrangeable Joystick & Controls) -->
+    <div id="mobileHud" class="hidden">
+        <div class="mc-item mc-joy-base" id="mc_joy" data-mc-id="joy" data-mc-label="Joystick">
+            <div class="mc-joy-ring"></div>
+            <div class="mc-joy-knob" id="mcJoyKnob"></div>
+        </div>
+        <button type="button" class="mc-item mc-btn mc-btn-lg" id="mc_jump" data-mc-id="jump" data-mc-label="Jump">
+            <span class="mc-btn-ico">&#11014;&#65039;</span>
+            <span class="mc-btn-lbl" id="mcJumpLbl">Jump</span>
+        </button>
+        <button type="button" class="mc-item mc-btn mc-btn-md" id="mc_interact" data-mc-id="interact" data-mc-label="Interact">
+            <span class="mc-btn-ico">&#9995;</span>
+            <span class="mc-btn-lbl">Use</span>
+        </button>
+        <button type="button" class="mc-item mc-btn mc-btn-sm" id="mc_face" data-mc-id="face" data-mc-label="Face">
+            <span class="mc-btn-ico">&#128522;</span>
+            <span class="mc-btn-lbl">Face</span>
+        </button>
+        <button type="button" class="mc-item mc-btn mc-btn-sm" id="mc_cam" data-mc-id="cam" data-mc-label="Camera">
+            <span class="mc-btn-ico">&#128247;</span>
+            <span class="mc-btn-lbl">Cam</span>
+        </button>
+        <button type="button" class="mc-item mc-btn mc-btn-md hidden" id="mc_flydown" data-mc-id="flydown" data-mc-label="Fly Down">
+            <span class="mc-btn-ico">&#11015;&#65039;</span>
+            <span class="mc-btn-lbl">Down</span>
+        </button>
+    </div>
+
+    <!-- Floating Layout Editor Bar -->
+    <div id="layoutEditorBar" class="hidden">
+        <span class="le-tag" id="leSelectedTag">Drag any control</span>
+        <label class="le-slider-grp">Size
+            <input type="range" id="leSizeSlider" min="0.65" max="1.55" step="0.05" value="1" />
+        </label>
+        <label class="le-slider-grp">Opacity
+            <input type="range" id="leOpacitySlider" min="0.35" max="1.0" step="0.05" value="0.88" />
+        </label>
+        <div class="le-actions">
+            <button type="button" class="le-btn le-btn-reset" id="leResetBtn">Reset</button>
+            <button type="button" class="le-btn le-btn-done" id="leDoneBtn">Save &amp; Done</button>
+        </div>
+    </div>
     <aside id="wardrobeDrawer" class="hidden">
         <div class="wd-head">
             <h2>&#128085; Islander Wardrobe</h2>
@@ -911,7 +1184,18 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=8';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=9';
+
+        // Ensure mobile viewport disables pinch-zooming the page itself
+        (function ensureMobileViewport() {
+            let vp = document.querySelector('meta[name="viewport"]');
+            if (!vp) {
+                vp = document.createElement('meta');
+                vp.name = 'viewport';
+                document.head.appendChild(vp);
+            }
+            vp.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+        })();
 
         let mode = 'login';
         let gameInstance = null;
@@ -960,6 +1244,316 @@ void renderIslandPage(np::RenderContext& np) {
         const interactPrompt = document.getElementById('interactPrompt');
         const loadingOverlay = document.getElementById('loadingOverlay');
         const toastMsg = document.getElementById('toastMsg');
+
+        // --- Mobile Controls & Rearrangeable Layout Editor ---
+        const MOBILE_LAYOUT_KEY = 'tidehop_mobile_layout_v1';
+        const MOBILE_MODE_KEY   = 'tidehop_mobile_mode_v1'; // 'auto' | 'on' | 'off'
+        const DEFAULT_MOBILE_LAYOUT = {
+            opacity: 0.88,
+            items: {
+                joy:      { xPct: 14, yPct: 77, scale: 1.0 },
+                jump:     { xPct: 87, yPct: 79, scale: 1.0 },
+                interact: { xPct: 76, yPct: 68, scale: 1.0 },
+                face:     { xPct: 89, yPct: 58, scale: 1.0 },
+                cam:      { xPct: 78, yPct: 85, scale: 1.0 },
+                flydown:  { xPct: 65, yPct: 79, scale: 1.0 }
+            }
+        };
+
+        const mobileHud = document.getElementById('mobileHud');
+        const mcJoy = document.getElementById('mc_joy');
+        const mcJoyKnob = document.getElementById('mcJoyKnob');
+        const mcJump = document.getElementById('mc_jump');
+        const mcJumpLbl = document.getElementById('mcJumpLbl');
+        const mcInteract = document.getElementById('mc_interact');
+        const mcFace = document.getElementById('mc_face');
+        const mcCam = document.getElementById('mc_cam');
+        const mcFlyDown = document.getElementById('mc_flydown');
+        const mobileCtrlToggleBtn = document.getElementById('mobileCtrlToggleBtn');
+        const touchQuickToggleBtn = document.getElementById('touchQuickToggleBtn');
+        const editControlsBtn = document.getElementById('editControlsBtn');
+        const layoutEditorBar = document.getElementById('layoutEditorBar');
+        const leSelectedTag = document.getElementById('leSelectedTag');
+        const leSizeSlider = document.getElementById('leSizeSlider');
+        const leOpacitySlider = document.getElementById('leOpacitySlider');
+        const leResetBtn = document.getElementById('leResetBtn');
+        const leDoneBtn = document.getElementById('leDoneBtn');
+
+        let mobileCtrlMode = localStorage.getItem(MOBILE_MODE_KEY) || 'auto';
+        let mobileEditMode = false;
+        let selectedMcId = 'joy';
+        let isFlyingNow = false;
+
+        function cloneDefaultLayout() {
+            return JSON.parse(JSON.stringify(DEFAULT_MOBILE_LAYOUT));
+        }
+
+        function loadMobileLayout() {
+            try {
+                const raw = localStorage.getItem(MOBILE_LAYOUT_KEY);
+                if (!raw) return cloneDefaultLayout();
+                const parsed = JSON.parse(raw);
+                const merged = cloneDefaultLayout();
+                if (typeof parsed.opacity === 'number') merged.opacity = Math.max(0.35, Math.min(1, parsed.opacity));
+                if (parsed.items) {
+                    for (const k of Object.keys(merged.items)) {
+                        const it = parsed.items[k];
+                        if (it && typeof it.xPct === 'number' && typeof it.yPct === 'number') {
+                            merged.items[k] = {
+                                xPct: Math.max(5, Math.min(95, it.xPct)),
+                                yPct: Math.max(8, Math.min(94, it.yPct)),
+                                scale: typeof it.scale === 'number' ? Math.max(0.65, Math.min(1.55, it.scale)) : 1.0
+                            };
+                        }
+                    }
+                }
+                return merged;
+            } catch (_) {
+                return cloneDefaultLayout();
+            }
+        }
+
+        let mobileLayout = loadMobileLayout();
+
+        function saveMobileLayout() {
+            try { localStorage.setItem(MOBILE_LAYOUT_KEY, JSON.stringify(mobileLayout)); } catch (_) {}
+        }
+
+        function isTouchDeviceDetected() {
+            return (navigator.maxTouchPoints > 0) || ('ontouchstart' in window) || window.matchMedia('(pointer: coarse)').matches;
+        }
+
+        function shouldShowMobileHud() {
+            if (!currentUser) return false;
+            if (mobileEditMode) return true;
+            if (mobileCtrlMode === 'on') return true;
+            if (mobileCtrlMode === 'off') return false;
+            return isTouchDeviceDetected();
+        }
+
+        function applyMobileLayout() {
+            mobileHud.style.setProperty('--mc-opacity', String(mobileLayout.opacity));
+            const nodes = mobileHud.querySelectorAll('.mc-item');
+            nodes.forEach((el) => {
+                const id = el.dataset.mcId;
+                const cfg = mobileLayout.items[id];
+                if (!cfg) return;
+                el.style.left = cfg.xPct + '%';
+                el.style.top  = cfg.yPct + '%';
+                el.style.setProperty('--mc-scale', String(cfg.scale));
+                el.classList.toggle('selected', mobileEditMode && id === selectedMcId);
+            });
+            const isAdminNow = Boolean(currentUser && currentUser.username && currentUser.username.toLowerCase() === 'radiance');
+            const showFlyDown = isAdminNow && (isFlyingNow || mobileEditMode);
+            mcFlyDown.classList.toggle('hidden', !showFlyDown);
+            mcJumpLbl.textContent = isFlyingNow ? 'Up' : 'Jump';
+            leOpacitySlider.value = String(mobileLayout.opacity);
+            const selCfg = mobileLayout.items[selectedMcId];
+            if (selCfg) leSizeSlider.value = String(selCfg.scale);
+        }
+
+        function syncMobileHudVisibility() {
+            const vis = shouldShowMobileHud();
+            mobileHud.classList.toggle('hidden', !vis);
+            mobileHud.classList.toggle('edit-mode', mobileEditMode);
+            layoutEditorBar.classList.toggle('hidden', !mobileEditMode);
+            touchQuickToggleBtn.classList.toggle('hidden', !currentUser || mobileEditMode);
+            touchQuickToggleBtn.classList.toggle('active', vis);
+            touchQuickToggleBtn.title = vis ? 'Touch Controls: ON (click to hide)' : 'Touch Controls: OFF (click to show)';
+            const modeLabel = mobileCtrlMode === 'on' ? 'ON' : (mobileCtrlMode === 'off' ? 'OFF' : 'Auto');
+            mobileCtrlToggleBtn.innerHTML = '&#128241; Touch: ' + modeLabel;
+            mobileCtrlToggleBtn.classList.toggle('active', vis);
+            if (vis) applyMobileLayout();
+        }
+
+        function selectMcItem(id) {
+            selectedMcId = id;
+            const el = mobileHud.querySelector(`.mc-item[data-mc-id="${id}"]`);
+            leSelectedTag.textContent = el ? ('Editing: ' + el.dataset.mcLabel) : 'Drag any control';
+            applyMobileLayout();
+        }
+
+        function enterLayoutEditMode() {
+            if (!currentUser) return;
+            toggleGameMenu(false);
+            closeWardrobe(true);
+            closeFaceWheel();
+            if (mobileCtrlMode === 'off') {
+                mobileCtrlMode = 'on';
+                localStorage.setItem(MOBILE_MODE_KEY, 'on');
+            }
+            mobileEditMode = true;
+            if (gameInstance) gameInstance.setVirtualInput({ x: 0, y: 0, jump: false, flyDown: false });
+            selectMcItem('joy');
+            syncMobileHudVisibility();
+            showToast('Drag any button or joystick to rearrange!');
+        }
+
+        function exitLayoutEditMode() {
+            mobileEditMode = false;
+            saveMobileLayout();
+            syncMobileHudVisibility();
+            showToast('Control layout saved!');
+        }
+
+        mobileCtrlToggleBtn.addEventListener('click', () => {
+            mobileCtrlMode = (mobileCtrlMode === 'auto') ? 'on' : (mobileCtrlMode === 'on' ? 'off' : 'auto');
+            localStorage.setItem(MOBILE_MODE_KEY, mobileCtrlMode);
+            syncMobileHudVisibility();
+            showToast('Touch Controls: ' + mobileCtrlMode.toUpperCase());
+        });
+        touchQuickToggleBtn.addEventListener('click', () => {
+            const currentlyOn = shouldShowMobileHud();
+            mobileCtrlMode = currentlyOn ? 'off' : 'on';
+            localStorage.setItem(MOBILE_MODE_KEY, mobileCtrlMode);
+            syncMobileHudVisibility();
+            showToast(currentlyOn ? 'Touch Controls: OFF' : 'Touch Controls: ON');
+        });
+        editControlsBtn.addEventListener('click', enterLayoutEditMode);
+        leDoneBtn.addEventListener('click', exitLayoutEditMode);
+        leResetBtn.addEventListener('click', () => {
+            mobileLayout = cloneDefaultLayout();
+            saveMobileLayout();
+            applyMobileLayout();
+            showToast('Reset controls to default layout');
+        });
+        leSizeSlider.addEventListener('input', () => {
+            if (!mobileLayout.items[selectedMcId]) return;
+            mobileLayout.items[selectedMcId].scale = parseFloat(leSizeSlider.value);
+            applyMobileLayout();
+        });
+        leOpacitySlider.addEventListener('input', () => {
+            mobileLayout.opacity = parseFloat(leOpacitySlider.value);
+            applyMobileLayout();
+        });
+
+        // Drag-to-rearrange handler for ALL mobile controls when in Edit Mode
+        let dragMcState = null;
+        mobileHud.querySelectorAll('.mc-item').forEach((el) => {
+            el.addEventListener('pointerdown', (e) => {
+                if (!mobileEditMode) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const id = el.dataset.mcId;
+                selectMcItem(id);
+                el.setPointerCapture?.(e.pointerId);
+                dragMcState = { id, pointerId: e.pointerId, el };
+            });
+            el.addEventListener('pointermove', (e) => {
+                if (!mobileEditMode || !dragMcState || dragMcState.pointerId !== e.pointerId) return;
+                e.preventDefault();
+                const xPct = Math.max(5, Math.min(95, (e.clientX / window.innerWidth) * 100));
+                const yPct = Math.max(10, Math.min(93, (e.clientY / window.innerHeight) * 100));
+                mobileLayout.items[dragMcState.id].xPct = +xPct.toFixed(1);
+                mobileLayout.items[dragMcState.id].yPct = +yPct.toFixed(1);
+                applyMobileLayout();
+            });
+            const endDrag = (e) => {
+                if (dragMcState && dragMcState.pointerId === e.pointerId) dragMcState = null;
+            };
+            el.addEventListener('pointerup', endDrag);
+            el.addEventListener('pointercancel', endDrag);
+        });
+
+        // --- Live Virtual Analog Joystick (Multi-Touch Safe) ---
+        let joyPointerId = null;
+        let joyCenter = { x: 0, y: 0, maxR: 42 };
+
+        function updateJoystickFromClient(cx, cy) {
+            const dx = cx - joyCenter.x;
+            const dy = cy - joyCenter.y;
+            const dist = Math.hypot(dx, dy);
+            const clamped = Math.min(joyCenter.maxR, dist);
+            const ang = Math.atan2(dy, dx);
+            const kx = Math.cos(ang) * clamped;
+            const ky = Math.sin(ang) * clamped;
+            const sc = mobileLayout.items.joy.scale || 1.0;
+            mcJoyKnob.style.transform = `translate3d(${(kx / sc).toFixed(1)}px, ${(ky / sc).toFixed(1)}px, 0)`;
+            if (gameInstance) {
+                gameInstance.setVirtualInput({
+                    x: kx / joyCenter.maxR,
+                    y: ky / joyCenter.maxR
+                });
+            }
+        }
+
+        mcJoy.addEventListener('pointerdown', (e) => {
+            if (mobileEditMode) return;
+            e.preventDefault();
+            e.stopPropagation();
+            joyPointerId = e.pointerId;
+            mcJoy.setPointerCapture?.(e.pointerId);
+            mcJoy.classList.add('active');
+            const rect = mcJoy.getBoundingClientRect();
+            joyCenter = {
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+                maxR: rect.width * 0.36
+            };
+            updateJoystickFromClient(e.clientX, e.clientY);
+        });
+        mcJoy.addEventListener('pointermove', (e) => {
+            if (mobileEditMode || joyPointerId !== e.pointerId) return;
+            e.preventDefault();
+            updateJoystickFromClient(e.clientX, e.clientY);
+        });
+        function releaseJoystick(e) {
+            if (joyPointerId !== e.pointerId) return;
+            joyPointerId = null;
+            mcJoy.classList.remove('active');
+            mcJoyKnob.style.transform = 'translate3d(0, 0, 0)';
+            if (gameInstance) gameInstance.setVirtualInput({ x: 0, y: 0 });
+        }
+        mcJoy.addEventListener('pointerup', releaseJoystick);
+        mcJoy.addEventListener('pointercancel', releaseJoystick);
+
+        // --- Live Mobile Action Buttons ---
+        function bindHoldButton(btn, onChange) {
+            let activePid = null;
+            btn.addEventListener('pointerdown', (e) => {
+                if (mobileEditMode) return;
+                e.preventDefault();
+                e.stopPropagation();
+                activePid = e.pointerId;
+                btn.setPointerCapture?.(e.pointerId);
+                btn.classList.add('pressed');
+                onChange(true);
+            });
+            const endHold = (e) => {
+                if (activePid !== e.pointerId) return;
+                activePid = null;
+                btn.classList.remove('pressed');
+                onChange(false);
+            };
+            btn.addEventListener('pointerup', endHold);
+            btn.addEventListener('pointercancel', endHold);
+        }
+
+        bindHoldButton(mcJump, (down) => {
+            if (gameInstance) gameInstance.setVirtualInput({ jump: down });
+        });
+        bindHoldButton(mcFlyDown, (down) => {
+            if (gameInstance) gameInstance.setVirtualInput({ flyDown: down });
+        });
+
+        mcInteract.addEventListener('pointerdown', (e) => {
+            if (mobileEditMode) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (gameInstance) gameInstance.triggerInteract();
+        });
+        mcFace.addEventListener('pointerdown', (e) => {
+            if (mobileEditMode) return;
+            e.preventDefault();
+            e.stopPropagation();
+            toggleFaceWheel();
+        });
+        mcCam.addEventListener('pointerdown', (e) => {
+            if (mobileEditMode) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (gameInstance) gameInstance.toggleCameraMode();
+        });
 
         function toggleGameMenu(forceState) {
             const nextOpen = (typeof forceState === 'boolean') ? forceState : gameMenu.classList.contains('hidden');
@@ -1351,7 +1945,8 @@ void renderIslandPage(np::RenderContext& np) {
         });
         window.addEventListener('keydown', (e) => {
             if (e.code === 'Escape') {
-                if (!faceWheelOverlay.classList.contains('hidden')) closeFaceWheel();
+                if (mobileEditMode) exitLayoutEditMode();
+                else if (!faceWheelOverlay.classList.contains('hidden')) closeFaceWheel();
                 else if (!wardrobeDrawer.classList.contains('hidden')) closeWardrobe(true);
                 else if (currentUser) toggleGameMenu();
             }
@@ -1469,6 +2064,9 @@ void renderIslandPage(np::RenderContext& np) {
             menuToggleBtn.classList.remove('hidden');
             gameMenu.classList.add('hidden');
             adminToolsBox.classList.toggle('hidden', !isAdmin);
+            isFlyingNow = false;
+            mobileEditMode = false;
+            syncMobileHudVisibility();
             loadingOverlay.classList.remove('hidden');
 
             if (gameInstance) {
@@ -1494,11 +2092,14 @@ void renderIslandPage(np::RenderContext& np) {
                     }
                 },
                 onFlyChange(isFlying) {
+                    isFlyingNow = Boolean(isFlying);
+                    applyMobileLayout();
                     if (isAdmin) {
                         flyToggleBtn.innerHTML = `<span>&#128330;&#65039; Fly Mode: ${isFlying ? 'ON' : 'OFF'}</span><kbd class="gm-kbd">F</kbd>`;
                     }
                 },
                 onPromptChange(promptText) {
+                    mcInteract.classList.toggle('glow', Boolean(promptText && !promptText.startsWith('Occupied')));
                     if (promptText) {
                         interactPrompt.textContent = promptText;
                         interactPrompt.classList.remove('hidden');
@@ -1519,7 +2120,12 @@ void renderIslandPage(np::RenderContext& np) {
             faceWheelOverlay.classList.add('hidden');
             gameMenu.classList.add('hidden');
             menuToggleBtn.classList.add('hidden');
+            touchQuickToggleBtn.classList.add('hidden');
             adminToolsBox.classList.add('hidden');
+            mobileEditMode = false;
+            isFlyingNow = false;
+            mobileHud.classList.add('hidden');
+            layoutEditorBar.classList.add('hidden');
             if (gameInstance) {
                 gameInstance.destroy();
                 gameInstance = null;
