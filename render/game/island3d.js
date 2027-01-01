@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=16';
+import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=17';
 import { createTableGames3D } from '/game/table_games_3d.js?v=4';
 
 export { AVATAR_CATALOG, FACE_EXPRESSIONS };
@@ -2031,6 +2031,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             rp.rig.group.rotation.y += dy * (isBracketing ? Math.min(1, dt * 36) : microSmooth);
 
             const st = rp.state || {};
+            if (rp.rig.setTempCrown) rp.rig.setTempCrown(Boolean(st.cr));
             if (!st.st && st.mv && st.gd) {
                 rp.walkPhase += dt * (st.jg ? 13.5 : 9.2);
             }
@@ -2089,6 +2090,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         cycleTimeMode,
         toggleFlyMode,
         setAvatar,
+        setLocalCrown: (active) => { if (avatar && avatar.setTempCrown) avatar.setTempCrown(Boolean(active)); },
         focusAvatarPreview,
         joinRoom,
         setVirtualInput,

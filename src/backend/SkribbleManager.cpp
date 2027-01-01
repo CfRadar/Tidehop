@@ -1,4 +1,5 @@
 #include "backend/SkribbleManager.hpp"
+#include "backend/WorldRoomManager.hpp"
 #include "novacpp/html.hpp"
 
 #include <algorithm>
@@ -99,6 +100,7 @@ struct SkRoom {
     int round = 1;
     int maxRounds = 3;
     int drawerIdx = 0;
+    int64_t winnerUserId = 0;
     std::string secretWord;
     std::vector<std::string> wordChoices;
     std::vector<int> revealedIndices;
@@ -198,7 +200,18 @@ void advanceAfterRevealLocked(SkRoom& r) {
     } else {
         r.phase = "finished";
         r.phaseEndMs = 0;
-        addChatLocked(r, "", "Match complete! Check the leaderboard!", "sys");
+        // Award 3-minute Temporary Champion Crown to the highest-scoring player!
+        int bestIdx = 0;
+        for (size_t i = 1; i < r.players.size(); ++i) {
+            if (r.players[i].score > r.players[bestIdx].score) bestIdx = static_cast<int>(i);
+        }
+        if (!r.players.empty()) {
+            r.winnerUserId = r.players[bestIdx].userId;
+            WorldRoomManager::grantTempCrown(r.winnerUserId, 180000);
+            addChatLocked(r, "", "👑 " + r.players[bestIdx].displayName + " wins & wears the Champion Crown!", "correct");
+        } else {
+            addChatLocked(r, "", "Match complete! Check the leaderboard!", "sys");
+        }
     }
 }
 
@@ -461,6 +474,7 @@ std::string SkribbleManager::serializeState(const std::string& roomId, int64_t v
         << "\"myIdx\":" << myIdx << ","
         << "\"joined\":" << (myIdx >= 0 ? "true" : "false") << ","
         << "\"isDrawer\":" << (isDrawer ? "true" : "false") << ","
+        << "\"winnerId\":" << r.winnerUserId << ","
         << "\"timeLeft\":" << timeLeftSec << ",";
 
     if (r.phase == "drawing") {

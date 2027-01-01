@@ -559,6 +559,33 @@ function attachTemplate(rig, gltf) {
     rig.modelRoot = clone;
     rig.materials = matMap;
     rig.bones = bones;
+
+    // Attach a gleaming 3D Temporary Champion Crown on the Head bone (shown for Skribble winners!)
+    if (bones.Head) {
+        const crownGrp = new THREE.Group();
+        crownGrp.name = 'TempChampionCrown';
+        const goldMat = new THREE.MeshStandardMaterial({
+            color: '#ffd447', roughness: 0.24, metalness: 0.72,
+            emissive: '#ffaa11', emissiveIntensity: 0.28
+        });
+        const gemMat = new THREE.MeshStandardMaterial({ color: '#e63946', roughness: 0.2, metalness: 0.1, emissive: '#ff4d6d', emissiveIntensity: 0.35 });
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.132, 0.068, 16), goldMat);
+        crownGrp.add(band);
+        for (let k = 0; k < 5; k++) {
+            const ang = (k / 5) * Math.PI * 2;
+            const tip = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.085, 4), goldMat);
+            tip.position.set(Math.cos(ang) * 0.132, 0.068, Math.sin(ang) * 0.132);
+            crownGrp.add(tip);
+            const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.018, 0), gemMat);
+            gem.position.set(Math.cos(ang) * 0.146, 0.0, Math.sin(ang) * 0.146);
+            crownGrp.add(gem);
+        }
+        crownGrp.position.set(0, 0.44, 0);
+        crownGrp.visible = Boolean(rig.hasTempCrown);
+        bones.Head.add(crownGrp);
+        rig.crownMesh = crownGrp;
+    }
+
     rig.ready = true;
     applyConfigToInstance(rig, rig.cfg);
     // Sync initial cloth-sim material colors too
@@ -600,6 +627,12 @@ export function createCharacterRig(rawCfg = {}) {
             faceStyle: 'happy'
         }, rawCfg || {}),
         ready: false,
+        hasTempCrown: false,
+        crownMesh: null,
+        setTempCrown(active) {
+            this.hasTempCrown = Boolean(active);
+            if (this.crownMesh) this.crownMesh.visible = this.hasTempCrown;
+        },
         // Smooth animation state & spring channels
         blinkTimer: 1.6 + Math.random() * 2.8,
         blinkPhase: 0,
@@ -1020,6 +1053,13 @@ export function updateCharacterRig(rig, state, dt, t) {
         rig.clothUniforms.uMove.value = rig.moveBlend + rig.jogBlend * 0.65;
         rig.clothUniforms.uVelY.value = onGround ? 0 : velY;
         rig.clothUniforms.uTurn.value = rig.turnLean;
+    }
+
+    // Gentle royal bob & slow spin on the 3D Temporary Champion Crown when worn!
+    if (rig.crownMesh && rig.crownMesh.visible) {
+        const hasHat = rig.cfg && rig.cfg.hatType && rig.cfg.hatType !== 'none';
+        rig.crownMesh.position.y = (hasHat ? 0.56 : 0.42) + Math.sin(t * 3.0) * 0.016;
+        rig.crownMesh.rotation.y = t * 0.9;
     }
 
     // Apply pose offsets to real Blender Armature bones!

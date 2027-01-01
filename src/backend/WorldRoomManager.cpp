@@ -30,6 +30,7 @@ struct RoomPlayer {
     AvatarProfile avatar;
     PlayerMotionState motion;
     int64_t lastSeenMs = 0;
+    int64_t crownUntilMs = 0;
 };
 
 struct Room {
@@ -360,6 +361,21 @@ bool WorldRoomManager::setRoomTimeMode(int64_t userId, const std::string& accoun
     return true;
 }
 
+void WorldRoomManager::grantTempCrown(int64_t userId, int64_t durationMs) {
+    std::lock_guard<std::mutex> lock(g_roomMutex);
+    auto uit = g_userToRoom.find(userId);
+    if (uit == g_userToRoom.end()) return;
+    auto rit = g_rooms.find(uit->second);
+    if (rit == g_rooms.end()) return;
+    int64_t expiry = nowMs() + durationMs;
+    // Clear previous temp crown in this room and award to the new champion!
+    for (auto& kv : rit->second.players) {
+        kv.second.crownUntilMs = (kv.first == userId) ? expiry : 0;
+    }
+    rit->second.version++;
+    g_roomCv.notify_all();
+}
+
 RoomInfo WorldRoomManager::getUserRoomInfo(int64_t userId, const std::string& accountRole) {
     std::lock_guard<std::mutex> lock(g_roomMutex);
     pruneStaleLocked();
@@ -441,6 +457,7 @@ std::string WorldRoomManager::serializeRoomSnapshot(int64_t viewerUserId, uint64
             << "\"sk\":\"" << np::escapeJsonString(m.seatKind) << "\","
             << "\"sid\":\"" << np::escapeJsonString(m.seatId) << "\","
             << "\"fl\":" << (m.flying ? "true" : "false") << ","
+            << "\"cr\":" << (rp.crownUntilMs > srvNow ? "true" : "false") << ","
             << "\"avatar\":{"
                 << "\"skinColor\":\"" << np::escapeJsonString(a.skinColor) << "\","
                 << "\"outfitType\":\"" << np::escapeJsonString(a.outfitType) << "\","

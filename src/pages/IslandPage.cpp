@@ -1229,9 +1229,9 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=19';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=20';
         import { createTableGamesController } from '/game/table_games.js?v=4';
-        import { createSkribbleController } from '/game/skribble.js?v=2';
+        import { createSkribbleController } from '/game/skribble.js?v=3';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {
@@ -1330,7 +1330,8 @@ void renderIslandPage(np::RenderContext& np) {
         });
         const skribble = createSkribbleController({
             showToast,
-            getCanvases: () => (gameInstance && gameInstance.getSkribbleCanvases ? gameInstance.getSkribbleCanvases() : null)
+            getCanvases: () => (gameInstance && gameInstance.getSkribbleCanvases ? gameInstance.getSkribbleCanvases() : null),
+            onTempCrown: (active) => { if (gameInstance && gameInstance.setLocalCrown) gameInstance.setLocalCrown(active); }
         });
 
         gamesOpenBtn.addEventListener('click', () => {
