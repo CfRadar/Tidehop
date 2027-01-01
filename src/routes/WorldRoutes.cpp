@@ -162,7 +162,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         return np::JsonResponse::ok(imagica::WorldRoomManager::serializeRoomSnapshot(ident->id, ver));
     });
 
-    // Real-time Server-Sent Events (SSE) stream for live 20Hz multiplayer presence in current room
+    // Real-time Server-Sent Events (SSE) stream with instant condition_variable wake-up (up to 60Hz!)
     app.get("/api/world/stream", [](const httplib::Request& req, httplib::Response& res) {
         std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
         auto ident = imagica::UserAuthService::getSessionIdentityFast(token);
@@ -181,21 +181,27 @@ void registerWorldRoutes(np::NovaBuilder& app) {
             "text/event-stream",
             [uid](size_t /*offset*/, httplib::DataSink& sink) {
                 uint64_t lastVer = 0;
-                int idleTicks = 0;
+                auto lastPush = std::chrono::steady_clock::now() - std::chrono::milliseconds(100);
                 while (sink.is_writable()) {
+                    // Instant wake-up the microsecond any player moves (or 1500ms heartbeat)
+                    imagica::WorldRoomManager::waitForRoomChange(uid, lastVer, 1500);
+                    if (!sink.is_writable()) break;
+
+                    // Cap burst rate to ~60Hz (16ms) so bandwidth stays super lean while feeling Valorant-instant!
+                    auto now = std::chrono::steady_clock::now();
+                    auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastPush).count();
+                    if (elapsedMs < 16) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(16 - elapsedMs));
+                    }
+
                     uint64_t ver = 0;
                     std::string snap = imagica::WorldRoomManager::serializeRoomSnapshot(uid, ver);
-                    if (ver != lastVer || idleTicks >= 30) {
-                        lastVer = ver;
-                        idleTicks = 0;
-                        std::string frame = "event: snapshot\ndata: " + snap + "\n\n";
-                        if (!sink.write(frame.data(), frame.size())) {
-                            break;
-                        }
-                    } else {
-                        ++idleTicks;
+                    lastVer = ver;
+                    lastPush = std::chrono::steady_clock::now();
+                    std::string frame = "event: snapshot\ndata: " + snap + "\n\n";
+                    if (!sink.write(frame.data(), frame.size())) {
+                        break;
                     }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50)); // 20 Hz!
                 }
                 sink.done();
                 return false;

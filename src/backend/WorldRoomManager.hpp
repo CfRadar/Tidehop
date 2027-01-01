@@ -73,6 +73,9 @@ public:
 
     // Serialize all players & room metadata in the user's current room to JSON
     static std::string serializeRoomSnapshot(int64_t viewerUserId, uint64_t& outVersion);
+
+    // Block SSE stream thread until the user's room version changes (instant wake-up!) or timeout expires
+    static bool waitForRoomChange(int64_t viewerUserId, uint64_t lastVersion, int maxWaitMs);
 };
 
 } // namespace imagica

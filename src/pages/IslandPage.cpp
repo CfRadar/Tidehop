@@ -1184,7 +1184,7 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=9';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=10';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {

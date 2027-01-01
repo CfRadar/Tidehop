@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <iomanip>
 #include <map>
 #include <mutex>
@@ -43,6 +44,7 @@ struct Room {
 };
 
 std::mutex g_roomMutex;
+std::condition_variable g_roomCv;
 std::map<std::string, Room> g_rooms;               // roomId -> Room
 std::unordered_map<std::string, std::string> g_codeToRoom; // CODE -> roomId
 std::unordered_map<int64_t, std::string> g_userToRoom;     // userId -> roomId
@@ -219,6 +221,7 @@ RoomInfo WorldRoomManager::joinPublicServer(const UserProfile& user) {
     target->players[user.id] = makeRoomPlayer(user);
     target->version++;
     g_userToRoom[user.id] = target->id;
+    g_roomCv.notify_all();
     return buildRoomInfoLocked(*target, user.id, user.role);
 }
 
@@ -240,6 +243,7 @@ RoomInfo WorldRoomManager::createPrivateServer(const UserProfile& user) {
     g_codeToRoom[code] = priv.id;
     g_userToRoom[user.id] = priv.id;
     auto ins = g_rooms.emplace(priv.id, std::move(priv));
+    g_roomCv.notify_all();
     return buildRoomInfoLocked(ins.first->second, user.id, user.role);
 }
 
@@ -282,6 +286,7 @@ RoomInfo WorldRoomManager::joinPrivateByCode(const UserProfile& user, const std:
         room.players[user.id].avatar = user.avatar;
     }
     room.version++;
+    g_roomCv.notify_all();
     return buildRoomInfoLocked(room, user.id, user.role);
 }
 
@@ -289,6 +294,7 @@ void WorldRoomManager::leaveCurrentRoom(int64_t userId) {
     std::lock_guard<std::mutex> lock(g_roomMutex);
     removeUserFromCurrentLocked(userId);
     ensureBasePublicRoomLocked();
+    g_roomCv.notify_all();
 }
 
 bool WorldRoomManager::updatePlayerState(int64_t userId, const PlayerMotionState& motion) {
@@ -315,6 +321,7 @@ bool WorldRoomManager::updatePlayerState(int64_t userId, const PlayerMotionState
     pit->second.motion = next;
     pit->second.lastSeenMs = nowMs();
     rit->second.version++;
+    g_roomCv.notify_all();
     return true;
 }
 
@@ -330,6 +337,7 @@ void WorldRoomManager::syncPlayerAvatar(int64_t userId, const AvatarProfile& ava
     pit->second.avatar = avatar;
     pit->second.lastSeenMs = nowMs();
     rit->second.version++;
+    g_roomCv.notify_all();
 }
 
 bool WorldRoomManager::setRoomTimeMode(int64_t userId, const std::string& accountRole, const std::string& mode) {
@@ -342,6 +350,7 @@ bool WorldRoomManager::setRoomTimeMode(int64_t userId, const std::string& accoun
     if (rit == g_rooms.end()) return false;
     rit->second.timeMode = mode;
     rit->second.version++;
+    g_roomCv.notify_all();
     return true;
 }
 
@@ -380,11 +389,13 @@ std::string WorldRoomManager::serializeRoomSnapshot(int64_t viewerUserId, uint64
 
     const Room& room = rit->second;
     outVersion = room.version;
+    const int64_t srvNow = nowMs();
 
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(3);
     oss << "{"
         << "\"ok\":true,"
+        << "\"t\":" << srvNow << ","
         << "\"room\":{"
             << "\"roomId\":\"" << np::escapeJsonString(room.id) << "\","
             << "\"name\":\"" << np::escapeJsonString(room.name) << "\","
@@ -408,6 +419,7 @@ std::string WorldRoomManager::serializeRoomSnapshot(int64_t viewerUserId, uint64
         std::string effRole = effectiveRoleFor(room, rp.userId, rp.accountRole);
         oss << "{"
             << "\"id\":" << rp.userId << ","
+            << "\"ts\":" << rp.lastSeenMs << ","
             << "\"username\":\"" << np::escapeJsonString(rp.username) << "\","
             << "\"displayName\":\"" << np::escapeJsonString(rp.displayName) << "\","
             << "\"role\":\"" << np::escapeJsonString(effRole) << "\","
@@ -439,6 +451,18 @@ std::string WorldRoomManager::serializeRoomSnapshot(int64_t viewerUserId, uint64
     }
     oss << "]}";
     return oss.str();
+}
+
+bool WorldRoomManager::waitForRoomChange(int64_t viewerUserId, uint64_t lastVersion, int maxWaitMs) {
+    std::unique_lock<std::mutex> lock(g_roomMutex);
+    auto changed = [&]() {
+        auto uit = g_userToRoom.find(viewerUserId);
+        if (uit == g_userToRoom.end()) return lastVersion != 0;
+        auto rit = g_rooms.find(uit->second);
+        if (rit == g_rooms.end()) return lastVersion != 0;
+        return rit->second.version != lastVersion;
+    };
+    return g_roomCv.wait_for(lock, std::chrono::milliseconds(maxWaitMs), changed);
 }
 
 } // namespace imagica
