@@ -904,14 +904,16 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     if (name === 'BOARD_skribble_main' || name === 'BOARD_skribble_leader') {
                         const isMain = (name === 'BOARD_skribble_main');
                         const c = document.createElement('canvas');
-                        c.width = isMain ? 1024 : 512;
-                        c.height = isMain ? 576 : 512;
+                        c.width = 1024;
+                        c.height = isMain ? 576 : 1024;
                         const ctx = c.getContext('2d');
-                        ctx.fillStyle = '#fffcf5';
+                        ctx.fillStyle = '#fffdf9';
                         ctx.fillRect(0, 0, c.width, c.height);
                         const tex = new THREE.CanvasTexture(c);
                         tex.flipY = false;
                         tex.colorSpace = THREE.SRGBColorSpace;
+                        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+                        tex.minFilter = THREE.LinearMipmapLinearFilter;
                         obj.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
                         obj.castShadow = false;
                         obj.receiveShadow = false;

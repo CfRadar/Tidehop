@@ -1229,9 +1229,9 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=20';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=21';
         import { createTableGamesController } from '/game/table_games.js?v=4';
-        import { createSkribbleController } from '/game/skribble.js?v=3';
+        import { createSkribbleController } from '/game/skribble.js?v=5';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {
