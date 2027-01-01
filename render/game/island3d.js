@@ -832,6 +832,9 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     const wardrobeMirrorPos = new THREE.Vector3(-21.18, 1.48, 6.5);
     let statueMarbleMat = null;
     let statueCrystalMat = null;
+    let skribbleMainPos = null;
+    let skribbleCanvases = null;
+    const skribbleSeatItems = [];
     let spawnPos = new THREE.Vector3(0, 0.2, 8.5);
     let spawnYaw = 0;
 
@@ -898,10 +901,30 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
 
                     if (isGround) walkableMeshes.push(obj);
 
-                    if (name.startsWith('BOARD_plaza_')) {
-                        const wp = new THREE.Vector3();
-                        obj.getWorldPosition(wp);
-                        interactables.push({ id: name, type: 'board', label: 'Draw on 3D Board', pos: wp });
+                    if (name === 'BOARD_skribble_main' || name === 'BOARD_skribble_leader') {
+                        const isMain = (name === 'BOARD_skribble_main');
+                        const c = document.createElement('canvas');
+                        c.width = isMain ? 1024 : 512;
+                        c.height = isMain ? 576 : 512;
+                        const ctx = c.getContext('2d');
+                        ctx.fillStyle = '#fffcf5';
+                        ctx.fillRect(0, 0, c.width, c.height);
+                        const tex = new THREE.CanvasTexture(c);
+                        tex.flipY = false;
+                        tex.colorSpace = THREE.SRGBColorSpace;
+                        obj.material = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+                        obj.castShadow = false;
+                        obj.receiveShadow = false;
+                        if (!skribbleCanvases) skribbleCanvases = {};
+                        if (isMain) {
+                            skribbleCanvases.mainCanvas = c;
+                            skribbleCanvases.mainTex = tex;
+                            skribbleMainPos = new THREE.Vector3();
+                            obj.getWorldPosition(skribbleMainPos);
+                        } else {
+                            skribbleCanvases.leaderCanvas = c;
+                            skribbleCanvases.leaderTex = tex;
+                        }
                     }
                 } else {
                     const wp = new THREE.Vector3();
@@ -943,14 +966,17 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                         else if (name.includes('beach')) { pretty = 'Lounge on Beach Chair'; forwardEdge = 0.0; seatYOff = -0.04; seatKind = 'lounge'; }
                         else if (name.includes('picnic')) { pretty = 'Sit on Picnic Blanket'; forwardEdge = 0.0; seatYOff = -0.02; seatKind = 'ground'; }
                         else if (name.includes('lookout')) { pretty = 'Sit at Stargazing Lookout'; seatYaw = euler.y + Math.PI * 0.5; forwardEdge = 0.15; seatYOff = -0.05; seatKind = 'bench'; }
+                        else if (name.includes('skribble')) { pretty = 'Sit at Skribble Amphitheater'; seatYaw = euler.y + Math.PI * 0.5; forwardEdge = 0.14; seatYOff = -0.05; seatKind = 'skribble'; }
                         else if (name.includes('art')) { pretty = 'Sit at Art Courtyard'; seatYaw = euler.y + Math.PI * 0.5; forwardEdge = 0.15; seatYOff = -0.05; seatKind = 'bench'; }
                         // Shift seat anchor slightly forward & down so hips sit solidly flush while knees clear the front edge!
                         const seatPos = wp.clone();
                         seatPos.x += -Math.sin(seatYaw) * forwardEdge;
                         seatPos.y += seatYOff;
                         seatPos.z += -Math.cos(seatYaw) * forwardEdge;
-                        interactables.push({ id: name, type: 'seat', seatKind, label: pretty, pos: seatPos, rotY: seatYaw });
+                        const seatObj = { id: name, type: 'seat', seatKind, label: pretty, pos: seatPos, rotY: seatYaw };
+                        interactables.push(seatObj);
                         if (seatKind === 'table') tableGames3D.registerSeat(name, seatPos, seatYaw);
+                        if (seatKind === 'skribble') skribbleSeatItems.push(seatObj);
                     } else if (name === 'MIRROR_wardrobe') {
                         wardrobeMirrorPos.copy(wp);
                         const mirrorGeo = new THREE.PlaneGeometry(1.52, 2.22);
@@ -1050,10 +1076,17 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             if (bloomMesh.instanceColor) bloomMesh.instanceColor.needsUpdate = true;
             bloomMesh.visible = true;
 
+            // Aim every Skribble amphitheater seat straight toward the BIG Middle Drawing Board!
+            if (skribbleMainPos) {
+                for (const s of skribbleSeatItems) {
+                    s.rotY = Math.atan2(s.pos.x - skribbleMainPos.x, s.pos.z - skribbleMainPos.z);
+                }
+            }
             player.pos.copy(spawnPos);
             player.yaw = spawnYaw;
             camState.yaw = spawnYaw;
             tableGames3D.finalizeTables(root);
+            if (callbacks.onSkribbleBoardsReady) callbacks.onSkribbleBoardsReady();
             if (callbacks.onLoaded) callbacks.onLoaded();
         },
         undefined,
@@ -1217,6 +1250,10 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             }
             player.seatedAt = nearestInteractable;
             player.velY = 0;
+            if (nearestInteractable.seatKind === 'skribble') {
+                camState.yaw = nearestInteractable.rotY;
+                camState.pitch = -0.06;
+            }
             notifySeatChange();
             if (callbacks.onToast) callbacks.onToast('Relaxing — press WASD, E, or Space to stand up');
         } else if (nearestInteractable.type === 'wardrobe') {
@@ -2059,6 +2096,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         syncTableGames3D: (roomGames, activeGame) => tableGames3D.syncGames(roomGames, activeGame),
         setCarromStriker3D: (x) => tableGames3D.setCarromStrikerX(x),
         setCarromPower3D: (p) => tableGames3D.setCarromPower(p),
+        getSkribbleCanvases: () => skribbleCanvases,
         focusTableGameView,
         destroy() {
             cancelAnimationFrame(rafId);

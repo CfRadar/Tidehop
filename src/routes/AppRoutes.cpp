@@ -2,6 +2,7 @@
 #include "routes/AuthRoutes.hpp"
 #include "routes/WorldRoutes.hpp"
 #include "routes/GameRoutes.hpp"
+#include "routes/SkribbleRoutes.hpp"
 #include "pages/IslandPage.hpp"
 
 void registerAppRoutes(np::NovaBuilder& app) {
@@ -35,6 +36,9 @@ void registerAppRoutes(np::NovaBuilder& app) {
     app.get("/game/table_games_3d.js", [](const httplib::Request& req, httplib::Response& res) {
         np::serveStaticFile("render/game/table_games_3d.js", "application/javascript; charset=utf-8", req, res);
     });
+    app.get("/game/skribble.js", [](const httplib::Request& req, httplib::Response& res) {
+        np::serveStaticFile("render/game/skribble.js", "application/javascript; charset=utf-8", req, res);
+    });
 
     // Serve 3D Blender-rendered wardrobe thumbnail PNGs (safe regex: lowercase alnum + underscore only)
     app.get(R"(/wardrobe/([a-z0-9_]+\.png))", [](const httplib::Request& req, httplib::Response& res) {
@@ -49,4 +53,5 @@ void registerAppRoutes(np::NovaBuilder& app) {
     registerAuthRoutes(app);
     registerWorldRoutes(app);
     registerGameRoutes(app);
+    registerSkribbleRoutes(app);
 }

@@ -1,4 +1,5 @@
 #include "routes/WorldRoutes.hpp"
+#include "backend/SkribbleManager.hpp"
 #include "backend/TableGameManager.hpp"
 #include "backend/UserAuthService.hpp"
 #include "backend/WorldRoomManager.hpp"
@@ -120,6 +121,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         auto user = imagica::UserAuthService::getSessionUser(token);
         if (user.has_value()) {
             imagica::TableGameManager::leaveAllForUser(user->id);
+            imagica::SkribbleManager::leaveAllForUser(user->id);
             imagica::WorldRoomManager::leaveCurrentRoom(user->id);
         }
         return np::JsonResponse::ok(R"({"ok":true})");

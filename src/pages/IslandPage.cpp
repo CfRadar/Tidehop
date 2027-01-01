@@ -1229,8 +1229,9 @@ void renderIslandPage(np::RenderContext& np) {
     </div>
 
     <script type="module">
-        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=16';
+        import { startIsland3D, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/island3d.js?v=19';
         import { createTableGamesController } from '/game/table_games.js?v=4';
+        import { createSkribbleController } from '/game/skribble.js?v=2';
 
         // Ensure mobile viewport disables pinch-zooming the page itself
         (function ensureMobileViewport() {
@@ -1327,6 +1328,11 @@ void renderIslandPage(np::RenderContext& np) {
                 }
             }
         });
+        const skribble = createSkribbleController({
+            showToast,
+            getCanvases: () => (gameInstance && gameInstance.getSkribbleCanvases ? gameInstance.getSkribbleCanvases() : null)
+        });
+
         gamesOpenBtn.addEventListener('click', () => {
             toggleGameMenu(false);
             tableGames.openPicker();
@@ -2162,6 +2168,7 @@ void renderIslandPage(np::RenderContext& np) {
                 gameInstance = null;
             }
             tableGames.stop();
+            skribble.stop();
 
             gameInstance = startIsland3D(document.getElementById('canvasMount'), user, {
                 onLoaded() {
@@ -2204,6 +2211,7 @@ void renderIslandPage(np::RenderContext& np) {
                     isSeatedAtTable = Boolean(seat && seat.seatKind === 'table');
                     syncReticleVisibility();
                     tableGames.setSeat(seat);
+                    skribble.setSeat(seat);
                 },
                 onReticleAimChange: (label) => {
                     centerReticle.classList.toggle('locked', Boolean(label));
@@ -2216,10 +2224,12 @@ void renderIslandPage(np::RenderContext& np) {
                     }
                 },
                 onTableGameMove3D: (payload) => tableGames.submit3DMove(payload),
+                onSkribbleBoardsReady: () => skribble.refreshBoards(),
                 onRoomUpdate: updateRoomUI,
                 onToast: showToast
             });
             tableGames.start(user);
+            skribble.start(user);
         }
 
         function showAuth() {
@@ -2241,6 +2251,7 @@ void renderIslandPage(np::RenderContext& np) {
                 gameInstance = null;
             }
             tableGames.stop();
+            skribble.stop();
             document.getElementById('canvasMount').innerHTML = '';
             authShell.classList.remove('hidden');
             interactPrompt.classList.add('hidden');

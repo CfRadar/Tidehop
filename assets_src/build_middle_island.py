@@ -778,43 +778,106 @@ add_empty("LANTERN_wardrobe_2", (wx+2.8, wy+2.5, wz+3.2))
 add_empty("INTERACT_wardrobe", (wx-0.5, wy, wz+0.24), rot_z=-math.pi*0.5)
 
 # =============================================================================
-# 7. ZONE 6: ARTIST'S 3D DRAWING COURTYARD
+# 7. ZONE 6: LARGE LIVELY SKRIBBLE AMPHITHEATER (2 Spaced Boards + 10 Seats!)
 # =============================================================================
-def build_board(bname, bx, by, rot_z):
+def build_skribble_board(bname, bx, by, rot_z, bw=4.0, bh=2.2, lanterns=1):
     bz = ground_height_at(bx, by)
     cr, sr = math.cos(rot_z), math.sin(rot_z)
     l2w = lambda lx, ly, lz: (bx + lx*cr - ly*sr, by + lx*sr + ly*cr, bz + lz)
-    add_box(f"{bname}_PL", (0.26,0.26,3.2), l2w(-2.15,0,1.6), (0,0,rot_z), M_WOOD_DARK, col_static)
-    add_box(f"{bname}_PR", (0.26,0.26,3.2), l2w( 2.15,0,1.6), (0,0,rot_z), M_WOOD_DARK, col_static)
-    add_box(f"{bname}_Bk", (4.25,0.18,2.25), l2w(0,-0.07,1.95), (0,0,rot_z), M_WOOD_LIGHT, col_static)
-    add_box(f"{bname}_Rf", (4.75,0.72,0.20), l2w(0, 0.08,3.22), (0.14,0,rot_z), M_ROOF, col_static)
-    add_cyl(f"PROP_lantern_{bname}", 0.16, 0.26, 6, l2w(0,0.35,3.0), mat=M_LANTERN, col=col_static)
-    add_empty(f"LANTERN_{bname}", l2w(0,0.35,3.0))
-    add_collider_box(f"COL_{bname}", (4.5, 0.65, 3.1), (bx, by, bz), rot_z)
+    post_h = bh + 1.35
+    mid_z  = 1.15 + bh * 0.5
+    add_box(f"{bname}_PL", (0.28, 0.28, post_h), l2w(-bw*0.5 - 0.16, 0, post_h*0.5), (0,0,rot_z), M_WOOD_DARK, col_static)
+    add_box(f"{bname}_PR", (0.28, 0.28, post_h), l2w( bw*0.5 + 0.16, 0, post_h*0.5), (0,0,rot_z), M_WOOD_DARK, col_static)
+    add_box(f"{bname}_Bk", (bw + 0.28, 0.18, bh + 0.28), l2w(0, -0.10, mid_z), (0,0,rot_z), M_WOOD_LIGHT, col_static)
+    add_box(f"{bname}_Rf", (bw + 0.86, 0.82, 0.22), l2w(0, 0.10, post_h + 0.08), (0.14,0,rot_z), M_ROOF, col_static)
+    # Cozy wooden planter boxes at the base of each board post!
+    for side in (-1, 1):
+        px = side * (bw * 0.5 + 0.52)
+        add_box(f"{bname}_planter_{side}", (0.72, 0.58, 0.42), l2w(px, 0.18, 0.21), (0,0,rot_z), M_WOOD_LIGHT, col_static)
+        add_ico(f"{bname}_shrub_{side}", 0.34, 1, l2w(px, 0.18, 0.56), (1.1, 0.9, 0.85), mat=M_BUSH_2, col=col_static)
+        add_ico(f"{bname}_flw_{side}",   0.11, 0, l2w(px + 0.10, 0.26, 0.80), (1.0,1.0,1.0), mat=(M_CORAL if side < 0 else M_SIGN), col=col_static)
+    if lanterns == 2:
+        for lx in (-bw * 0.28, bw * 0.28):
+            add_cyl(f"PROP_lantern_{bname}_{lx:.1f}", 0.18, 0.28, 6, l2w(lx, 0.40, post_h - 0.16), mat=M_LANTERN, col=col_static)
+            add_empty(f"LANTERN_{bname}_{lx:.1f}", l2w(lx, 0.40, post_h - 0.16))
+    else:
+        add_cyl(f"PROP_lantern_{bname}", 0.18, 0.28, 6, l2w(0, 0.40, post_h - 0.16), mat=M_LANTERN, col=col_static)
+        add_empty(f"LANTERN_{bname}", l2w(0, 0.40, post_h - 0.16))
+    add_collider_box(f"COL_{bname}", (bw + 0.55, 0.72, post_h), (bx, by, bz), rot_z)
 
+    # Front-facing Canvas Quad (+Y normal, UVs [(0,0),(1,0),(1,1),(0,1)] + tex.flipY=false -> 100% upright & left-to-right!)
     bm_q = bmesh.new()
     uv_layer = bm_q.loops.layers.uv.new("UVMap")
-    wh, hh = 1.96, 1.00
-    face = bm_q.faces.new((bm_q.verts.new((-wh,0.05,-hh)), bm_q.verts.new((wh,0.05,-hh)),
-                           bm_q.verts.new(( wh,0.05, hh)), bm_q.verts.new((-wh,0.05, hh))))
-    for loop, uv in zip(face.loops, [(0,0),(1,0),(1,1),(0,1)]):
+    wh, hh = bw * 0.48, bh * 0.46
+    face = bm_q.faces.new((
+        bm_q.verts.new(( wh, 0.08, -hh)),
+        bm_q.verts.new((-wh, 0.08, -hh)),
+        bm_q.verts.new((-wh, 0.08,  hh)),
+        bm_q.verts.new(( wh, 0.08,  hh)),
+    ))
+    for loop, uv in zip(face.loops, [(0,0), (1,0), (1,1), (0,1)]):
         loop[uv_layer].uv = uv
-    create_mesh_obj(bname, bm_q, col_boards, M_CANVAS, l2w(0, 0, 1.95), (0, 0, rot_z))
+    create_mesh_obj(bname, bm_q, col_boards, M_CANVAS, l2w(0, 0, mid_z), (0, 0, rot_z))
 
-add_cyl("Art_Stone_Pad", 7.4, 0.08, 12, (-14.5, 14.5, 0.02), mat=M_STONE, col=col_walkable)
-build_board("BOARD_plaza_01", -18.0, 14.5, -math.pi*0.65)
-build_board("BOARD_plaza_02", -13.5, 18.5, -math.pi*0.90)
-build_board("BOARD_plaza_03",  -8.5, 17.5, -math.pi*1.12)
-add_box("Art_Bench", (2.4, 0.55, 0.14), (-12.8, 12.2, 0.52), (0,0,0.65), M_WOOD_LIGHT, col_static)
-for loff in [-0.88, 0.88]:
-    add_box(f"Art_BenchLeg_{loff}", (0.16, 0.46, 0.46), (-12.8 + math.cos(0.65)*loff, 12.2 + math.sin(0.65)*loff, 0.25), (0, 0, 0.65), M_WOOD_DARK, col_static)
-add_empty("SEAT_art_01", (-13.3, 11.9, 0.58), rot_z=-0.9)
-add_empty("SEAT_art_02", (-12.3, 12.5, 0.58), rot_z=-0.9)
-add_collider_box("COL_art_bench", (2.45, 0.60, 0.62), (-12.8, 12.2, 0.0), 0.65)
-for idx, (px, py, pmat) in enumerate([(-15.5, 15.8, M_CORAL), (-15.0, 16.3, M_TEAL), (-10.8, 17.6, M_SIGN)]):
+# Spacious 14.5m Open Amphitheater Plaza!
+sk_cx, sk_cy, sk_rot = -15.8, 19.8, -math.pi * 0.78
+cr_s, sr_s = math.cos(sk_rot), math.sin(sk_rot)
+sk_l2w = lambda lx, ly: (sk_cx + lx * cr_s - ly * sr_s, sk_cy + lx * sr_s + ly * cr_s)
+
+# Center the wide circular stone plaza right in front of the stage so all 5 benches & walkways sit cleanly on stone!
+pad_cx, pad_cy = sk_l2w(-1.2, 6.4)
+add_cyl("Art_Stone_Pad", 14.0, 0.08, 24, (pad_cx, pad_cy, 0.02), mat=M_STONE, col=col_walkable)
+
+# 2 Boards along the SAME stage line (zero overlap, 100% unobstructed view from every single seat!):
+# 1) BIG Middle Drawing Board (7.2m x 3.6m)
+build_skribble_board("BOARD_skribble_main", sk_cx, sk_cy, sk_rot, bw=7.2, bh=3.6, lanterns=2)
+# 2) Right Leaderboard Board (3.4m x 3.2m) placed cleanly to the right along the stage line (local -X is viewer's right!)
+lb_x, lb_y = sk_l2w(-6.4, 0.8)
+build_skribble_board("BOARD_skribble_leader", lb_x, lb_y, sk_rot - 0.16, bw=3.4, bh=3.2, lanterns=1)
+
+# 5 Spacious Two-Seater Benches (= 10 Seats!) in 2 clean curved cinema rows directly facing the Big Middle Board!
+# Local +Y is straight out in front of the Big Middle Board; local -X is viewer's right, +X is viewer's left.
+bench_specs = [
+    # Front curved row (2 benches = 4 seats, 7.2m clear viewing distance)
+    ( 2.4,  7.0),
+    (-2.4,  7.0),
+    # Back curved row (3 benches = 6 seats, 10.6m clear viewing distance, wide gentle arc)
+    ( 4.6, 10.0),
+    ( 0.0, 10.8),
+    (-4.6, 10.0),
+]
+seat_num = 0
+for b_idx, (blx, bly) in enumerate(bench_specs):
+    bx, by = sk_l2w(blx, bly)
+    bz = ground_height_at(bx, by)
+    to_board = math.atan2(sk_cy - by, sk_cx - bx)
+    bench_rot = to_board + math.pi * 0.5
+    add_box(f"Skribble_Bench_{b_idx}", (2.55, 0.58, 0.14), (bx, by, bz + 0.50), (0, 0, bench_rot), M_WOOD_LIGHT, col_static)
+    for loff in (-0.94, 0.94):
+        lx = bx + math.cos(bench_rot) * loff
+        ly = by + math.sin(bench_rot) * loff
+        add_box(f"Skribble_BenchLeg_{b_idx}_{loff:.1f}", (0.16, 0.48, 0.48), (lx, ly, bz + 0.24), (0, 0, bench_rot), M_WOOD_DARK, col_static)
+    add_collider_box(f"COL_skribble_bench_{b_idx}", (2.60, 0.62, 0.60), (bx, by, bz), bench_rot)
+    for soff in (-0.58, 0.58):
+        sx = bx + math.cos(bench_rot) * soff
+        sy = by + math.sin(bench_rot) * soff
+        add_empty(f"SEAT_skribble_{seat_num:02d}", (sx, sy, bz + 0.56), rot_z=bench_rot)
+        seat_num += 1
+
+# 4 Warm Lantern Posts cleanly on the OUTER perimeter (never blocking any seat or walkway!)
+for l_idx, (plx, ply) in enumerate([(7.4, 4.0), (8.2, 11.8), (-9.6, 4.2), (-8.6, 12.2)]):
+    lx, ly = sk_l2w(plx, ply)
+    lz = ground_height_at(lx, ly)
+    add_cyl(f"Sk_Post_{l_idx}", 0.11, 3.3, 6, (lx, ly, lz + 1.65), mat=M_WOOD_DARK, col=col_static)
+    add_cyl(f"Sk_Lamp_{l_idx}", 0.22, 0.30, 6, (lx, ly, lz + 3.35), mat=M_LANTERN, col=col_static)
+    add_empty(f"LANTERN_sk_post_{l_idx}", (lx, ly, lz + 3.35))
+    add_collider_box(f"COL_sk_post_{l_idx}", (0.32, 0.32, 3.3), (lx, ly, lz), 0.0)
+
+for idx, (plx, ply, pmat) in enumerate([(4.6, 1.4, M_CORAL), (5.2, 1.8, M_TEAL), (-4.2, 1.4, M_SIGN), (-3.8, 1.9, M_CORAL)]):
+    px, py = sk_l2w(plx, ply)
     pz = ground_height_at(px, py)
-    add_cyl(f"Paint_Bucket_{idx}", 0.18, 0.34, 7, (px, py, pz + 0.18), mat=M_CREAM, col=col_static)
-    add_cyl(f"Paint_Top_{idx}",    0.15, 0.05, 7, (px, py, pz + 0.36), mat=pmat, col=col_static)
+    add_cyl(f"Paint_Bucket_{idx}", 0.19, 0.36, 7, (px, py, pz + 0.18), mat=M_CREAM, col=col_static)
+    add_cyl(f"Paint_Top_{idx}",    0.16, 0.05, 7, (px, py, pz + 0.37), mat=pmat, col=col_static)
 
 # --- NEW AREA: 3D COLORABLE FIGURE STUDIO (North-West: x=-14.5, y=+25.5) ---
 sc_x, sc_y = -14.5, 25.5
