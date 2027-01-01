@@ -306,6 +306,12 @@ bool WorldRoomManager::updatePlayerState(int64_t userId, const PlayerMotionState
     auto pit = rit->second.players.find(userId);
     if (pit == rit->second.players.end()) return false;
 
+    // Drop stale out-of-order pipelined packets so a late HTTP packet never rewinds a player!
+    if (motion.seq > 0 && motion.seq <= pit->second.motion.seq) {
+        pit->second.lastSeenMs = nowMs();
+        return true;
+    }
+
     PlayerMotionState next = motion;
     if (next.seated && !next.seatId.empty()) {
         // Prevent two players from occupying the same seat!

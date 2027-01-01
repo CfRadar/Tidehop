@@ -123,7 +123,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         return np::JsonResponse::ok(R"({"ok":true})");
     });
 
-    // Lightweight 20Hz movement & animation sync (0 DB queries via RAM session cache!)
+    // Lightweight 33Hz pipelined movement & head-look sync (0 DB queries, tiny 11-byte ACK!)
     app.json("/api/world/state", "POST", [](const httplib::Request& req) -> np::JsonResponse {
         std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
         auto ident = imagica::UserAuthService::getSessionIdentityFast(token);
@@ -132,6 +132,8 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         }
 
         imagica::PlayerMotionState m;
+        double seqVal = jsonNum(req.body, "seq", 0.0);
+        m.seq       = (seqVal > 0.0) ? static_cast<uint64_t>(seqVal) : 0;
         m.x         = jsonNum(req.body, "x", 0.0);
         m.y         = jsonNum(req.body, "y", 0.2);
         m.z         = jsonNum(req.body, "z", 8.5);
@@ -158,8 +160,8 @@ void registerWorldRoutes(np::NovaBuilder& app) {
             }
         }
 
-        uint64_t ver = 0;
-        return np::JsonResponse::ok(imagica::WorldRoomManager::serializeRoomSnapshot(ident->id, ver));
+        // Tiny 11-byte ACK (the 60Hz instant-wake SSE stream pushes room snapshots!)
+        return np::JsonResponse::ok(R"({"ok":true})");
     });
 
     // Real-time Server-Sent Events (SSE) stream with instant condition_variable wake-up (up to 60Hz!)

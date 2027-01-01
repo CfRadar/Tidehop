@@ -8,6 +8,7 @@
 namespace imagica {
 
 struct PlayerMotionState {
+    uint64_t seq = 0;
     double x = 0.0;
     double y = 0.2;
     double z = 8.5;

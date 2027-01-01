@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=15';
+import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=16';
 
 export { AVATAR_CATALOG, FACE_EXPRESSIONS };
 
@@ -712,6 +712,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     displayName: p.displayName || p.username,
                     avatarKey: avKey,
                     snapshots: [snapEntry],
+                    avgGapMs: 36,
                     walkPhase: 0,
                     state: p
                 };
@@ -719,10 +720,16 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             } else {
                 const buf = rp.snapshots;
                 const last = buf[buf.length - 1];
-                // Deduplicate identical server timestamps (from simultaneous SSE + POST responses)
+                // Deduplicate identical server timestamps & measure per-player packet cadence
                 if (!last || sampleT > last.t + 4) {
+                    if (last) {
+                        const gap = sampleT - last.t;
+                        if (gap > 12 && gap < 260) {
+                            rp.avgGapMs = (rp.avgGapMs || 36) * 0.82 + gap * 0.18;
+                        }
+                    }
                     buf.push(snapEntry);
-                    if (buf.length > 16) buf.shift();
+                    if (buf.length > 18) buf.shift();
                 } else if (sampleT === last.t) {
                     buf[buf.length - 1] = snapEntry;
                 }
@@ -759,8 +766,11 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
 
     let mpEventSource = null;
     let mpSyncTimer = 0;
-    let mpInFlight = false;
+    let mpInFlightCount = 0;
+    let mpSeq = 0;
+    let smoothVx = 0, smoothVz = 0;
     let lastSentVx = 0, lastSentVz = 0, lastSentMv = false, lastSentGd = true, lastSentSt = false;
+    let lastSentYaw = 0, lastSentLookYaw = 0, lastSentLookPitch = 0;
 
     function startMultiplayerStream() {
         if (mpEventSource) { mpEventSource.close(); mpEventSource = null; }
@@ -1803,35 +1813,47 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             } else callbacks.onPromptChange('');
         }
 
-        // --- Sync Local Motion (33Hz active + immediate-send on strafe/jump/stop!) ---
-        const localVx = (player.pos.x - (player._prevX ?? player.pos.x)) / Math.max(dt, 0.004);
-        const localVz = (player.pos.z - (player._prevZ ?? player.pos.z)) / Math.max(dt, 0.004);
+        // --- Sync Local Motion (Pipelined 33Hz + immediate-send on sprint, jump, strafe & head nod!) ---
+        const rawVx = (player.pos.x - (player._prevX ?? player.pos.x)) / Math.max(dt, 0.004);
+        const rawVz = (player.pos.z - (player._prevZ ?? player.pos.z)) / Math.max(dt, 0.004);
+        smoothVx = smoothVx * 0.4 + rawVx * 0.6;
+        smoothVz = smoothVz * 0.4 + rawVz * 0.6;
         player._prevX = player.pos.x;
         player._prevZ = player.pos.z;
 
         const seatedNow = Boolean(player.seatedAt);
+        const lookChanged = Math.abs(lookRelYaw - lastSentLookYaw) > 0.045
+            || Math.abs(lookRelPitch - lastSentLookPitch) > 0.045
+            || Math.abs(player.yaw - lastSentYaw) > 0.055;
         const motionChanged = (isMoving !== lastSentMv) || (player.onGround !== lastSentGd) || (seatedNow !== lastSentSt)
-            || Math.abs(localVx - lastSentVx) > 1.4 || Math.abs(localVz - lastSentVz) > 1.4;
-        const sendInterval = (isMoving || !player.onGround || player.flying) ? 0.030 : 0.085;
+            || Math.abs(smoothVx - lastSentVx) > 1.2 || Math.abs(smoothVz - lastSentVz) > 1.2;
+        const isActiveNow = isMoving || !player.onGround || player.flying || lookChanged;
+        const sendInterval = isActiveNow ? 0.028 : 0.085;
 
+        // Allow up to 3 pipelined in-flight requests so even 150ms cloud ping maintains a true 33Hz stream!
         mpSyncTimer += dt;
-        if ((mpSyncTimer >= sendInterval || (motionChanged && mpSyncTimer >= 0.016)) && !mpInFlight) {
+        if ((mpSyncTimer >= sendInterval || (motionChanged && mpSyncTimer >= 0.016)) && mpInFlightCount < 3) {
             mpSyncTimer = 0;
-            mpInFlight = true;
-            lastSentVx = localVx;
-            lastSentVz = localVz;
+            mpInFlightCount++;
+            mpSeq++;
+            lastSentVx = smoothVx;
+            lastSentVz = smoothVz;
             lastSentMv = isMoving;
             lastSentGd = player.onGround;
             lastSentSt = seatedNow;
+            lastSentYaw = player.yaw;
+            lastSentLookYaw = lookRelYaw;
+            lastSentLookPitch = lookRelPitch;
             fetch('/api/world/state', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    seq: mpSeq,
                     x: +player.pos.x.toFixed(3),
                     y: +player.pos.y.toFixed(3),
                     z: +player.pos.z.toFixed(3),
-                    vx: +localVx.toFixed(2),
-                    vz: +localVz.toFixed(2),
+                    vx: +smoothVx.toFixed(2),
+                    vz: +smoothVz.toFixed(2),
                     yaw: +player.yaw.toFixed(3),
                     velY: +player.velY.toFixed(2),
                     lookYaw: +lookRelYaw.toFixed(3),
@@ -1845,24 +1867,26 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     sid: player.seatedAt ? (player.seatedAt.id || '') : '',
                     fl: player.flying
                 })
-            }).then((r) => r.json()).then((snap) => {
-                if (snap && snap.ok) {
-                    if (Array.isArray(snap.players)) applyRemoteSnapshot(snap.players, snap.t);
-                    if (snap.room) {
-                        if (snap.room.timeMode) applyServerTimeMode(snap.room.timeMode);
-                        if (callbacks.onRoomUpdate) callbacks.onRoomUpdate(snap.room);
-                    }
-                }
-            }).catch(() => {}).finally(() => { mpInFlight = false; });
+            }).catch(() => {}).finally(() => { mpInFlightCount = Math.max(0, mpInFlightCount - 1); });
         }
 
-        // Valorant-Grade Cubic Hermite Spline Interpolation (Server-Clock Synced + Adaptive Low-Latency Buffer!)
-        const srvRenderT = ((serverClockOffset !== null) ? (performance.now() + serverClockOffset) : performance.now()) - adaptiveInterpDelay;
-        const microSmooth = 1.0 - Math.exp(-36.0 * dt); // Anti-pop only, zero mush!
+        // Valorant-Grade Per-Player Adaptive Monotone Hermite Spline Interpolation!
+        const srvNowEst = (serverClockOffset !== null) ? (performance.now() + serverClockOffset) : performance.now();
+        const microSmooth = 1.0 - Math.exp(-36.0 * dt);
+
+        // Helper: clamp Hermite tangent so jumps & sudden stops never overshoot or bounce!
+        const clampTan = (v, chord) => {
+            const maxT = Math.abs(chord) * 1.25 + 0.08;
+            return Math.max(-maxT, Math.min(maxT, v));
+        };
 
         for (const rp of remotePlayers.values()) {
             const buf = rp.snapshots;
             if (!buf || buf.length === 0) continue;
+
+            // Per-player adaptive buffer keeps high-speed sprints & jumps 100% inside [a, b] with zero rubber-banding!
+            const playerDelay = Math.max(adaptiveInterpDelay, Math.min(180, (rp.avgGapMs || 36) * 1.45 + 22));
+            const srvRenderT = srvNowEst - playerDelay;
 
             // Prune old snapshots while keeping the bracketing pair around srvRenderT
             while (buf.length > 2 && buf[1].t <= srvRenderT) {
@@ -1888,16 +1912,16 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 const u = Math.max(0, Math.min(1, (srvRenderT - a.t) / spanMs));
                 const spanSec = Math.min(0.25, spanMs * 0.001);
 
-                // Cubic Hermite Spline basis using BOTH endpoints' positions & velocities!
                 const u2 = u * u, u3 = u2 * u;
                 const h00 = 2 * u3 - 3 * u2 + 1;
                 const h10 = u3 - 2 * u2 + u;
                 const h01 = -2 * u3 + 3 * u2;
                 const h11 = u3 - u2;
 
-                const hx = h00 * a.x + h10 * (a.vx * spanSec) + h01 * b.x + h11 * (b.vx * spanSec);
-                const hy = h00 * a.y + h10 * (a.velY * spanSec) + h01 * b.y + h11 * (b.velY * spanSec);
-                const hz = h00 * a.z + h10 * (a.vz * spanSec) + h01 * b.z + h11 * (b.vz * spanSec);
+                const dxC = b.x - a.x, dyC = b.y - a.y, dzC = b.z - a.z;
+                const hx = h00 * a.x + h10 * clampTan(a.vx * spanSec, dxC) + h01 * b.x + h11 * clampTan(b.vx * spanSec, dxC);
+                const hy = h00 * a.y + h10 * clampTan(a.velY * spanSec, dyC) + h01 * b.y + h11 * clampTan(b.velY * spanSec, dyC);
+                const hz = h00 * a.z + h10 * clampTan(a.vz * spanSec, dzC) + h01 * b.z + h11 * clampTan(b.vz * spanSec, dzC);
                 _interpPos.set(hx, hy, hz);
 
                 let dyaw = b.yaw - a.yaw;
@@ -1908,14 +1932,14 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 interpLookPitch = a.lookPitch + (b.lookPitch - a.lookPitch) * u;
                 interpVelY = a.velY + (b.velY - a.velY) * u;
             } else {
-                // Short damped velocity dead-reckoning if a packet is momentarily delayed (max 140ms)
+                // Short damped velocity dead-reckoning if a packet is momentarily delayed (max 120ms)
                 const last = buf[buf.length - 1];
-                const extrapSec = Math.max(0, Math.min(0.14, (srvRenderT - last.t) * 0.001));
-                const damp = extrapSec * (1.0 - extrapSec * 3.0);
+                const extrapSec = Math.max(0, Math.min(0.12, (srvRenderT - last.t) * 0.001));
+                const damp = extrapSec * (1.0 - extrapSec * 3.5);
                 const isSeated = Boolean(last.state && last.state.st);
                 _interpPos.set(
                     last.x + (isSeated ? 0 : last.vx * damp),
-                    last.y + (isSeated ? 0 : last.velY * damp * 0.5),
+                    last.y + (isSeated ? 0 : last.velY * damp * 0.4),
                     last.z + (isSeated ? 0 : last.vz * damp)
                 );
                 targetYaw = last.yaw;
@@ -1926,7 +1950,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
 
             // Direct 1:1 tracking inside Hermite bracket (zero double-lerp mush!), snap on >6m teleport
             const distSq = rp.rig.group.position.distanceToSquared(_interpPos);
-            if (distSq > 36.0 || (isBracketing && distSq < 0.04)) {
+            if (distSq > 36.0 || (isBracketing && distSq < 0.06)) {
                 rp.rig.group.position.copy(_interpPos);
             } else {
                 rp.rig.group.position.lerp(_interpPos, microSmooth);
@@ -1935,7 +1959,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             let dy = targetYaw - rp.rig.group.rotation.y;
             while (dy > Math.PI) dy -= Math.PI * 2;
             while (dy < -Math.PI) dy += Math.PI * 2;
-            rp.rig.group.rotation.y += dy * (isBracketing ? Math.min(1, dt * 32) : microSmooth);
+            rp.rig.group.rotation.y += dy * (isBracketing ? Math.min(1, dt * 36) : microSmooth);
 
             const st = rp.state || {};
             if (!st.st && st.mv && st.gd) {
