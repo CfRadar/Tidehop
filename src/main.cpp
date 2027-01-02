@@ -6,6 +6,7 @@
 #include "novacpp/env.hpp"
 #include "novacpp/redis_state.hpp"
 #include "backend/TursoClient.hpp"
+#include "backend/UserAuthService.hpp"
 #include "backend/Auth.hpp"
 #include "routes/AppRoutes.hpp"
 #include <atomic>
@@ -55,6 +56,7 @@ int main() {
 
     imagica::DbStore::initialize();
     imagica::DbStore::runMigrations();
+    imagica::UserAuthService::seedReservedAdmins();
     Auth::initializeSessions();
 
     registerAppRoutes(app);

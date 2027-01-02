@@ -52,6 +52,8 @@ struct SessionIdentity {
 
 class UserAuthService {
 public:
+    static void seedReservedAdmins();
+
     static AuthResult registerAccount(const std::string& username,
                                       const std::string& displayName,
                                       const std::string& password);

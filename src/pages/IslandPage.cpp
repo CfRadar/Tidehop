@@ -1848,8 +1848,6 @@ void renderIslandPage(np::RenderContext& np) {
         }
 
         function syncMobileHudVisibility() {
-            const vis = shouldShowMobileHud();
-            mobileHud.classList.toggle('hidden', !vis);
             const inWardrobe = wardrobeDrawer && !wardrobeDrawer.classList.contains('hidden');
             const vis = shouldShowMobileHud() && !inWardrobe;
             mobileHud.classList.toggle('hidden', !vis);

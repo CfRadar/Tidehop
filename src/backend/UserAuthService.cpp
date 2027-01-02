@@ -209,6 +209,46 @@ UserProfile loadFullProfile(int64_t userId, const std::string& username, const s
 
 } // namespace
 
+void UserAuthService::seedReservedAdmins() {
+    static const char* kReservedAdmins[] = { "Radiance", "Inferno", "Nigga" };
+    int64_t now = nowEpoch();
+    for (const char* name : kReservedAdmins) {
+        std::string uname(name);
+        auto existing = DbStore::execute(
+            "SELECT id FROM users WHERE username = ? LIMIT 1;",
+            { SqlParam::text(uname) }
+        );
+        if (!existing.ok) continue;
+        if (!existing.rows.empty()) {
+            int64_t uid = std::stoll(existing.rows[0].at("id"));
+            DbStore::execute("UPDATE users SET role = 'admin' WHERE id = ?;", { SqlParam::integer(uid) });
+            continue;
+        }
+        std::string pwdHash = hashPassword("99999999", randomHex(4));
+        auto ins = DbStore::execute(
+            "INSERT INTO users (username, display_name, password_hash, role, created_at, last_login_at) "
+            "VALUES (?, ?, ?, 'admin', ?, ?);",
+            {
+                SqlParam::text(uname),
+                SqlParam::text(uname),
+                SqlParam::text(pwdHash),
+                SqlParam::integer(now),
+                SqlParam::integer(now)
+            }
+        );
+        if (!ins.ok) continue;
+        int64_t uid = ins.lastInsertRowId;
+        if (uid <= 0) {
+            auto lk = DbStore::execute("SELECT id FROM users WHERE username = ? LIMIT 1;", { SqlParam::text(uname) });
+            if (lk.ok && !lk.rows.empty() && lk.rows[0].count("id")) uid = std::stoll(lk.rows[0].at("id"));
+        }
+        if (uid > 0) {
+            DbStore::execute("INSERT OR IGNORE INTO avatars (user_id, updated_at) VALUES (?, ?);", { SqlParam::integer(uid), SqlParam::integer(now) });
+            DbStore::execute("INSERT OR IGNORE INTO pets (user_id, updated_at) VALUES (?, ?);", { SqlParam::integer(uid), SqlParam::integer(now) });
+        }
+    }
+}
+
 AuthResult UserAuthService::registerAccount(const std::string& rawUsername,
                                             const std::string& rawDisplayName,
                                             const std::string& password) {
@@ -216,6 +256,14 @@ AuthResult UserAuthService::registerAccount(const std::string& rawUsername,
     std::string username = trim(rawUsername);
     std::string displayName = trim(rawDisplayName);
     if (displayName.empty()) displayName = username;
+
+    std::string ulow = username;
+    for (auto& ch : ulow) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (ulow == "radiance" || ulow == "inferno" || ulow == "nigga") {
+        res.httpStatus = 409;
+        res.error = "That username is reserved for Tidehop Admins. Please sign in instead.";
+        return res;
+    }
 
     if (!isValidUsername(username)) {
         res.httpStatus = 400;

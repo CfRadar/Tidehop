@@ -249,7 +249,7 @@ std::string buildHranaPayload(const std::string& sql, const std::vector<SqlParam
 } // namespace
 
 void DbStore::initialize() {
-    std::string rawUrl = np::getEnvOr("TURSO_DATABASE_URL", "");
+    std::string rawUrl = np::getEnvOr("TURSO_DATABASE_URL", "libsql://linkedin-cfradar.aws-ap-south-1.turso.io");
     std::string token = np::getEnvOr("TURSO_AUTH_TOKEN", "");
 
     g_tursoDisplayUrl = rawUrl;
