@@ -155,6 +155,7 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         m.flying    = jsonBool(req.body, "fl", false) && (ident->role == "admin");
         m.seatKind  = jsonStr(req.body, "sk");
         m.seatId    = jsonStr(req.body, "sid");
+        m.emote     = jsonStr(req.body, "em");
 
         if (!imagica::WorldRoomManager::updatePlayerState(ident->id, m)) {
             auto fullUser = imagica::UserAuthService::getSessionUser(token);
@@ -165,6 +166,20 @@ void registerWorldRoutes(np::NovaBuilder& app) {
         }
 
         // Tiny 11-byte ACK (the 60Hz instant-wake SSE stream pushes room snapshots!)
+        return np::JsonResponse::ok(R"({"ok":true})");
+    });
+
+    // Roblox-style head-bubble chat broadcast to current room
+    app.json("/api/world/chat", "POST", [](const httplib::Request& req) -> np::JsonResponse {
+        std::string token = imagica::UserAuthService::extractSessionCookie(req.get_header_value("Cookie"));
+        auto ident = imagica::UserAuthService::getSessionIdentityFast(token);
+        if (!ident.has_value()) {
+            return np::JsonResponse(R"({"ok":false,"error":"Not signed in."})", 401);
+        }
+        std::string msg = jsonStr(req.body, "text");
+        if (!imagica::WorldRoomManager::sendRoomChat(ident->id, msg)) {
+            return np::JsonResponse(R"({"ok":false,"error":"Empty message or not in a room."})", 400);
+        }
         return np::JsonResponse::ok(R"({"ok":true})");
     });
 

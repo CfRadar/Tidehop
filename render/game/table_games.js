@@ -348,14 +348,26 @@ export function createTableGamesController({ showToast, onSync3D, onCarromStrike
 
     async function postGame(url, body) {
         try {
+            const b = body || {};
             const r = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body || {})
+                body: JSON.stringify(b)
             });
             const data = await r.json();
             if (!r.ok || !data.ok) {
                 if (showToast && data && data.error) showToast(data.error);
+            } else if (window.__tidehopAudio) {
+                const au = window.__tidehopAudio;
+                if (url.endsWith('/move')) {
+                    if (b.action === 'roll') au.playGameSfx('dice');
+                    else if (b.action === 'strike') au.playGameSfx('carrom');
+                    else if (b.action === 'play' || b.action === 'draw' || b.action === 'uno') au.playGameSfx('card');
+                    else if (typeof b.col === 'number') au.playGameSfx('drop');
+                    else au.playGameSfx('piece');
+                } else if (url.endsWith('/start') || url.endsWith('/join') || url.endsWith('/rematch')) {
+                    au.playGameSfx('turn');
+                }
             }
             return data;
         } catch (_) {

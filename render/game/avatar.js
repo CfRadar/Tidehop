@@ -20,6 +20,37 @@ export const FACE_EXPRESSIONS = [
     { id: 'shock',  label: 'Shocked',    emoji: '😲' }
 ];
 
+export const EMOTE_CATALOG = [
+    { id: 'wave',  label: 'Wave',     emoji: '👋' },
+    { id: 'dance', label: 'Dance',    emoji: '🕺' },
+    { id: 'cheer', label: 'Cheer',    emoji: '🙌' },
+    { id: 'clap',  label: 'Clap',     emoji: '👏' },
+    { id: 'spin',  label: 'Twirl',    emoji: '🌀' },
+    { id: 'shrug', label: 'Shrug',    emoji: '🤷' },
+    { id: 'bow',   label: 'Bow',      emoji: '🙇' },
+    { id: 'float', label: 'Meditate', emoji: '🧘' }
+];
+
+export const ADMIN_MYTHIC_SETS = {
+    tops: [
+        { id: 'seraphim_gold', label: 'Radiant Seraphim', theme: 'Admin · Light', desc: 'Multicolor glowing gold, large angelic wings & floating halo' },
+        { id: 'abyssal_void',  label: 'Abyssal Wraith',   theme: 'Admin · Dark',  desc: 'Dark violet shadow wings & withering body aura' }
+    ],
+    lowers: [
+        { id: 'seraphim_greaves', label: 'Seraphim Legplates', theme: 'Admin · Light', desc: 'Golden celestial greaves with winged knee guards' },
+        { id: 'abyssal_greaves',  label: 'Abyssal Tassets',    theme: 'Admin · Dark',  desc: 'Dark obsidian legplates with glowing amethyst spikes' }
+    ],
+    shoes: [
+        { id: 'seraphim_boots', label: 'Seraphim Boots', theme: 'Admin · Light', desc: 'Winged golden sabatons with prism soles' },
+        { id: 'abyssal_boots',  label: 'Abyssal Boots',  theme: 'Admin · Dark',  desc: 'Obsidian wraith boots with amethyst claws' }
+    ],
+    hats: [
+        { id: 'seraphim_crown', label: 'Seraphim Sun Crown', theme: 'Admin · Light', desc: 'Radiant sunburst diadem with temple wings' },
+        { id: 'abyssal_horns',  label: 'Abyssal Horns',      theme: 'Admin · Dark',  desc: 'Curved obsidian horns & floating void crystal' }
+    ]
+};
+export const ADMIN_MYTHIC_OUTFITS = ADMIN_MYTHIC_SETS.tops;
+
 export const AVATAR_CATALOG = {
     skinColors: [
         { id: '#ffd447', label: 'Peak Gold' },
@@ -421,21 +452,23 @@ function attachClothSimShader(mat, clothUniforms) {
         shader.vertexShader = shader.vertexShader.replace(
             '#include <begin_vertex>',
             `#include <begin_vertex>
-            // Lower hem vertices (y < 0.62) billow, flutter, and trail smoothly!
-            float hemW = clamp((0.64 - position.y) / 0.42, 0.0, 1.0);
+            // Lower hem vertices around the torso/skirt (y < 0.64 and radial < 0.42) billow & flutter;
+            // wide Blender wings (|xz| >= 0.42) stay driven purely by Wing_L / Wing_R bones!
+            float radial = max(0.001, length(position.xz));
+            float wingMask = 1.0 - smoothstep(0.38, 0.46, radial);
+            float hemW = clamp((0.64 - position.y) / 0.42, 0.0, 1.0) * wingMask;
             hemW = hemW * hemW;
             float wave = sin(uClothTime * (3.2 + uClothMove * 4.5) + position.x * 7.5 + position.z * 6.0);
             float breeze = (0.012 + uClothMove * 0.028) * wave;
             float trailZ = -uClothMove * 0.055 * hemW;
             float jumpFlare = clamp(-uClothVelY * 0.018, -0.02, 0.08) * hemW;
-            float radial = max(0.001, length(position.xz));
             transformed.x += (breeze + uClothTurn * 0.045) * hemW + (position.x / radial) * jumpFlare;
             transformed.z += (trailZ + breeze * 0.65) * hemW + (position.z / radial) * jumpFlare;
             transformed.y += abs(jumpFlare) * 0.35 * hemW;
             `
         );
     };
-    mat.customProgramCacheKey = () => 'tidehop_cloth_sim_v1';
+    mat.customProgramCacheKey = () => 'tidehop_cloth_sim_v2';
     mat.needsUpdate = true;
 }
 
@@ -468,13 +501,22 @@ function applyConfigToInstance(rig, rawCfg = {}) {
         rig.facePainter.setStyle(face);
     }
 
-    // Toggle all 40 Blender-modeled wardrobe meshes cleanly!
+    const isSeraphimTop = (topType === 'seraphim_gold');
+    const isAbyssalTop  = (topType === 'abyssal_void');
+    rig.hasAnySeraphim = isSeraphimTop || lowerType === 'seraphim_greaves' || shoeType === 'seraphim_boots' || hatType === 'seraphim_crown';
+    rig.hasAnyAbyssal  = isAbyssalTop  || lowerType === 'abyssal_greaves'  || shoeType === 'abyssal_boots'  || hatType === 'abyssal_horns';
+
+    // Toggle all 48 Blender-modeled wardrobe meshes (40 standard + 8 Admin Mythic sculpted items!)
     for (const entry of rig.wardrobeMeshes) {
         if (entry.slot === 'top')        entry.obj.visible = (entry.id === topType);
         else if (entry.slot === 'lower') entry.obj.visible = (entry.id === lowerType);
         else if (entry.slot === 'shoe')  entry.obj.visible = (entry.id === shoeType);
         else if (entry.slot === 'hat')   entry.obj.visible = (entry.id === hatType);
     }
+
+    // Toggle ambient particle auras for the 2 Blender-sculpted Admin Mythic sets!
+    if (rig.mythicSeraphim) rig.mythicSeraphim.root.visible = rig.hasAnySeraphim;
+    if (rig.mythicAbyssal)  rig.mythicAbyssal.root.visible  = rig.hasAnyAbyssal;
 }
 
 function attachTemplate(rig, gltf) {
@@ -584,6 +626,63 @@ function attachTemplate(rig, gltf) {
         crownGrp.visible = Boolean(rig.hasTempCrown);
         bones.Head.add(crownGrp);
         rig.crownMesh = crownGrp;
+    }
+
+    // --- BLENDER GLTF EMOTE ANIMATION MIXER (All 8 NLA AnimationClips!) ---
+    rig.mixer = new THREE.AnimationMixer(clone);
+    rig.emoteActions = {};
+    rig.activeEmote = '';
+    for (const clip of (gltf.animations || [])) {
+        if (clip && clip.name && clip.name.startsWith('Emote_')) {
+            const emId = clip.name.slice(6);
+            const act = rig.mixer.clipAction(clip);
+            act.setLoop(THREE.LoopRepeat, Infinity);
+            rig.emoteActions[emId] = act;
+        }
+    }
+
+    // --- AMBIENT PARTICLE AURAS FOR BLENDER-SCULPTED ADMIN MYTHIC OUTFITS ---
+    // (Wings, halo, robes, collars & spikes are real sculpted Blender meshes inside islander_character.glb!)
+    if (bones.Spine) {
+        // 1) Radiant Seraphim: Rising Golden Celestial Light Motes
+        const serRoot = new THREE.Group();
+        serRoot.visible = false;
+        const serCount = 22;
+        const serPos = new Float32Array(serCount * 3);
+        const serSeeds = [];
+        for (let i = 0; i < serCount; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 0.30 + Math.random() * 0.55;
+            serSeeds.push({ ang, rad, y: Math.random() * 1.25, sp: 0.45 + Math.random() * 0.48 });
+        }
+        const serGeo = new THREE.BufferGeometry();
+        serGeo.setAttribute('position', new THREE.BufferAttribute(serPos, 3));
+        const serPtsMat = new THREE.PointsMaterial({ color: '#ffe580', size: 0.085, transparent: true, opacity: 0.92, depthWrite: false });
+        const serPts = new THREE.Points(serGeo, serPtsMat);
+        serRoot.add(serPts);
+        bones.Spine.add(serRoot);
+        rig.mythicSeraphim = { root: serRoot, geo: serGeo, mat: serPtsMat, seeds: serSeeds };
+
+        // 2) Abyssal Wraith: Dark-Purple & Obsidian-Ash Withering Body Dissolve Effect!
+        const abRoot = new THREE.Group();
+        abRoot.visible = false;
+        const abCount = 32;
+        const abPos = new Float32Array(abCount * 3);
+        const abSeeds = [];
+        for (let i = 0; i < abCount; i++) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 0.14 + Math.random() * 0.38;
+            abSeeds.push({ ang, rad, life: Math.random(), sp: 0.52 + Math.random() * 0.68, dir: (i % 2 === 0 ? 1 : -1) });
+        }
+        const abGeo = new THREE.BufferGeometry();
+        abGeo.setAttribute('position', new THREE.BufferAttribute(abPos, 3));
+        const abPts = new THREE.Points(abGeo, new THREE.PointsMaterial({ color: '#a855f7', size: 0.095, transparent: true, opacity: 0.88, depthWrite: false }));
+        const abAshGeo = new THREE.BufferGeometry();
+        abAshGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(abCount * 3), 3));
+        const abAshPts = new THREE.Points(abAshGeo, new THREE.PointsMaterial({ color: '#12081a', size: 0.125, transparent: true, opacity: 0.82, depthWrite: false }));
+        abRoot.add(abPts, abAshPts);
+        bones.Spine.add(abRoot);
+        rig.mythicAbyssal = { root: abRoot, geo: abGeo, ashGeo: abAshGeo, seeds: abSeeds };
     }
 
     rig.ready = true;
@@ -697,7 +796,7 @@ export function updateCharacterRig(rig, state, dt, t) {
 
     const {
         isMoving, isJogging, onGround, inWater, seated, seatKind, flying,
-        walkPhase, velY = 0, lookYaw = 0, lookPitch = 0
+        walkPhase, velY = 0, lookYaw = 0, lookPitch = 0, emote = ''
     } = state;
     const damp = (cur, tgt, spd) => cur + (tgt - cur) * Math.min(1, dt * spd);
     const p = rig.p;
@@ -837,6 +936,72 @@ export function updateCharacterRig(rig, state, dt, t) {
             tHdRx = -0.02 + effLookPitch * 0.85 + br * 0.02;
             tHdRy = headLookYaw;
             tHdRz = headLookRoll + Math.sin(t * 1.05) * 0.03;
+        }
+    } else if (emote && !isMoving && !flying && onGround) {
+        // --- 8 EXPRESSIVE SKELETAL EMOTES (Auto-compatible with all 40 clothes + GPU cloth sim!) ---
+        if (emote === 'wave') {
+            const wv = Math.sin(t * 11.0);
+            tSpRz = -0.10;
+            tHdRz = 0.14 + wv * 0.05;
+            tHdRy = headLookYaw * 0.6;
+            tUaRDown = 1.15; tUaRSwing = 0.35 + wv * 0.32; tFaRBend = -0.55 - wv * 0.42;
+            tUaLDown = -1.16; tUaLSwing = 0.08; tFaLBend = 0.25;
+        } else if (emote === 'dance') {
+            const beat = t * 8.2;
+            const s1 = Math.sin(beat), c1 = Math.cos(beat), s2 = Math.sin(beat * 2.0);
+            tHipX = s1 * 0.09;
+            tHipY = -Math.abs(s1) * 0.11;
+            tHipRy = s1 * 0.26;
+            tSpRz = -s1 * 0.16;
+            tSpRy = -s1 * 0.22;
+            tHdRz = s1 * 0.14;
+            tHdRx = s2 * 0.08;
+            tThL = -0.25 - Math.max(0, s1) * 0.45; tShL = 0.35 + Math.max(0, s1) * 0.65;
+            tThR = -0.25 - Math.max(0, -s1) * 0.45; tShR = 0.35 + Math.max(0, -s1) * 0.65;
+            tUaLDown = -0.2 + c1 * 0.55; tUaLSwing = 0.45; tFaLBend = 0.95 + s1 * 0.35;
+            tUaRDown = -0.2 - c1 * 0.55; tUaRSwing = -0.45; tFaRBend = -0.95 + s1 * 0.35;
+        } else if (emote === 'cheer') {
+            const hop = Math.abs(Math.sin(t * 7.5));
+            tHipY = hop * 0.16;
+            tSpRx = -0.14;
+            tHdRx = -0.22;
+            tUaLDown = 1.25 + Math.sin(t * 15) * 0.14; tUaLSwing = 0.18; tFaLBend = 0.30;
+            tUaRDown = 1.25 - Math.sin(t * 15) * 0.14; tUaRSwing = -0.18; tFaRBend = -0.30;
+            tThL = -hop * 0.28; tShL = hop * 0.52;
+            tThR = -hop * 0.28; tShR = hop * 0.52;
+        } else if (emote === 'clap') {
+            const cl = Math.abs(Math.sin(t * 11.5));
+            tHipY = -cl * 0.03;
+            tHdRx = cl * 0.09;
+            tUaLDown = -0.58; tUaLSwing = 0.72 - cl * 0.26; tFaLBend = 1.15 - cl * 0.28;
+            tUaRDown = -0.58; tUaRSwing = -0.72 + cl * 0.26; tFaRBend = -1.15 + cl * 0.28;
+        } else if (emote === 'spin') {
+            tHipRy = (t * 5.2) % (Math.PI * 2);
+            tHipY = Math.sin(t * 5.2) * 0.05;
+            tUaLDown = -0.12; tUaLSwing = -0.15; tFaLBend = 0.28;
+            tUaRDown = -0.12; tUaRSwing =  0.15; tFaRBend = -0.28;
+            tHdRz = 0.12;
+        } else if (emote === 'shrug') {
+            const sh = 0.5 + 0.5 * Math.sin(t * 3.5);
+            tSpRx = -0.05;
+            tHdRz = 0.22;
+            tUaLDown = -0.52 + sh * 0.24; tUaLSwing = -0.18; tFaLBend = 1.28;
+            tUaRDown = -0.52 + sh * 0.24; tUaRSwing =  0.18; tFaRBend = -1.28;
+        } else if (emote === 'bow') {
+            tHipRx = 0.22;
+            tSpRx = 0.72;
+            tHdRx = 0.25;
+            tUaLDown = -0.95; tUaLSwing = 0.65; tFaLBend = 1.10;
+            tUaRDown = -1.12; tUaRSwing = -0.35; tFaRBend = -0.25;
+        } else if (emote === 'float') {
+            tHipY = 0.34 + Math.sin(t * 2.4) * 0.08;
+            tSpRx = 0.04;
+            tThL = -1.28; tThR = -1.28;
+            tThLSplay = -0.52; tThRSplay = 0.52;
+            tShL = 1.65; tShR = 1.65;
+            tUaLDown = -0.95; tUaLSwing = 0.28; tFaLBend = 0.92;
+            tUaRDown = -0.95; tUaRSwing = -0.28; tFaRBend = -0.92;
+            tHdRx = 0.08 + Math.sin(t * 1.4) * 0.04;
         }
     } else if (flying) {
         // --- JOYFUL GLIDE / FLY POSE ---
@@ -1062,7 +1227,90 @@ export function updateCharacterRig(rig, state, dt, t) {
         rig.crownMesh.rotation.y = t * 0.9;
     }
 
-    // Apply pose offsets to real Blender Armature bones!
+    // --- Animate Blender-Sculpted Admin Mythic #1: Radiant Seraphim (All 4 Slots + Motes!) ---
+    if (rig.mythicSeraphim && rig.mythicSeraphim.root.visible) {
+        const ms = rig.mythicSeraphim;
+        const goldHue  = (0.115 + Math.sin(t * 1.1) * 0.045 + 1.0) % 1.0;
+        const prismHue = (t * 0.22) % 1.0;
+        for (const dict of [rig.clothMaterials, rig.materials]) {
+            if (!dict) continue;
+            if (dict.Mat_Mythic_Gold) {
+                dict.Mat_Mythic_Gold.color.setHSL(goldHue, 0.90, 0.66);
+                dict.Mat_Mythic_Gold.emissive?.setHSL(goldHue, 0.95, 0.50);
+                dict.Mat_Mythic_Gold.emissiveIntensity = 0.85 + Math.sin(t * 3.0) * 0.22;
+            }
+            if (dict.Mat_Mythic_Prism) {
+                dict.Mat_Mythic_Prism.color.setHSL(prismHue, 0.65, 0.86);
+                dict.Mat_Mythic_Prism.emissive?.setHSL(prismHue, 0.92, 0.60);
+                dict.Mat_Mythic_Prism.emissiveIntensity = 1.05 + Math.sin(t * 3.6 + 1.0) * 0.25;
+            }
+            if (dict.Mat_Mythic_Halo) {
+                dict.Mat_Mythic_Halo.emissive?.setHSL((goldHue + 0.02) % 1.0, 0.96, 0.58);
+                dict.Mat_Mythic_Halo.emissiveIntensity = 1.75 + Math.sin(t * 4.2) * 0.35;
+            }
+        }
+        ms.mat.color.setHSL(prismHue, 0.85, 0.78);
+        const pos = ms.geo.attributes.position;
+        for (let i = 0; i < ms.seeds.length; i++) {
+            const sd = ms.seeds[i];
+            const py = ((sd.y + t * sd.sp) % 1.35) - 0.35;
+            const ang = sd.ang + t * 0.55;
+            pos.setXYZ(i, Math.cos(ang) * sd.rad, py, Math.sin(ang) * sd.rad);
+        }
+        pos.needsUpdate = true;
+    }
+
+    // --- Animate Blender-Sculpted Admin Mythic #2: Abyssal Wraith (All 4 Slots + Withering Body Aura!) ---
+    if (rig.mythicAbyssal && rig.mythicAbyssal.root.visible) {
+        const ma = rig.mythicAbyssal;
+        const pulse = 0.75 + Math.sin(t * 3.6) * 0.35;
+        for (const dict of [rig.clothMaterials, rig.materials]) {
+            if (!dict) continue;
+            if (dict.Mat_Mythic_VoidGlow) {
+                dict.Mat_Mythic_VoidGlow.emissive?.set('#9333ea');
+                dict.Mat_Mythic_VoidGlow.emissiveIntensity = 1.25 + pulse * 0.65;
+            }
+            if (dict.Mat_Mythic_Void) {
+                dict.Mat_Mythic_Void.emissive?.set('#3b0764');
+                dict.Mat_Mythic_Void.emissiveIntensity = 0.25 + pulse * 0.16;
+            }
+        }
+        const p1 = ma.geo.attributes.position;
+        const p2 = ma.ashGeo.attributes.position;
+        for (let i = 0; i < ma.seeds.length; i++) {
+            const sd = ma.seeds[i];
+            const prog = (sd.life + t * sd.sp) % 1.0;
+            const r = sd.rad + prog * 0.38;
+            const a = sd.ang + prog * 1.45 * sd.dir;
+            const y = -0.45 + prog * 1.22;
+            p1.setXYZ(i, Math.cos(a) * r, y, Math.sin(a) * r);
+            p2.setXYZ(i, Math.cos(a + 1.8) * (r * 0.90), y - 0.12, Math.sin(a + 1.8) * (r * 0.90));
+        }
+        p1.needsUpdate = true;
+        p2.needsUpdate = true;
+    }
+
+    // --- PLAY REAL BLENDER GLTF EMOTE ANIMATIONS VIA THREE.AnimationMixer! ---
+    const wantEmote = (emote && !isMoving && !seated && !flying && onGround && rig.emoteActions && rig.emoteActions[emote])
+        ? emote
+        : '';
+    if (wantEmote !== rig.activeEmote) {
+        if (rig.activeEmote && rig.emoteActions && rig.emoteActions[rig.activeEmote]) {
+            rig.emoteActions[rig.activeEmote].stop();
+        }
+        if (wantEmote && rig.emoteActions && rig.emoteActions[wantEmote]) {
+            rig.emoteActions[wantEmote].reset().play();
+        }
+        rig.activeEmote = wantEmote;
+    }
+
+    if (rig.activeEmote && rig.mixer) {
+        // Real Blender keyframe animation drives all Peak_Armature bones (including Wing_L / Wing_R)!
+        rig.mixer.update(dt);
+        return;
+    }
+
+    // Apply procedural locomotion/sit/jump/fly offsets to real Blender Armature bones!
     b.Hips.position.x = b.Hips.userData.restPos.x + p.hipX;
     b.Hips.position.y = b.Hips.userData.restPos.y + p.hipY;
     setBoneOffset(b.Hips,  p.hipRx, p.hipRy, p.hipRz);
@@ -1081,4 +1329,13 @@ export function updateCharacterRig(rig, state, dt, t) {
     setBoneOffset(b.Thigh_R, p.thR, 0, p.thRSplay);
     setBoneOffset(b.Shin_R,  p.shR, 0, 0);
     setBoneOffset(b.Foot_R,  p.ftR, 0, 0);
+
+    // Graceful real-time wing flapping on Blender Wing_L / Wing_R bones!
+    if (b.Wing_L && b.Wing_R) {
+        const wSpd = flying ? 7.2 : (isMoving ? 4.8 : 2.1);
+        const wAmp = flying ? 0.36 : (isMoving ? 0.20 : 0.11);
+        const wFlap = Math.sin(t * wSpd) * wAmp;
+        setBoneOffset(b.Wing_L, 0, 0,  wFlap);
+        setBoneOffset(b.Wing_R, 0, 0, -wFlap);
+    }
 }

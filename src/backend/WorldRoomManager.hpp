@@ -26,6 +26,7 @@ struct PlayerMotionState {
     bool flying = false;
     std::string seatKind;
     std::string seatId;
+    std::string emote;
 };
 
 struct RoomInfo {
@@ -77,6 +78,9 @@ public:
 
     // Grant a temporary 3D golden champion crown (e.g. for Skribble winner!) for durationMs
     static void grantTempCrown(int64_t userId, int64_t durationMs = 180000);
+
+    // Broadcast a Roblox-style head speech bubble chat message to the player's current room (7s)
+    static bool sendRoomChat(int64_t userId, const std::string& message);
 
     // Block SSE stream thread until the user's room version changes (instant wake-up!) or timeout expires
     static bool waitForRoomChange(int64_t viewerUserId, uint64_t lastVersion, int maxWaitMs);

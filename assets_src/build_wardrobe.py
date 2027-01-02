@@ -557,4 +557,418 @@ def build_all_wardrobe(col_char, arm_obj, body_obj):
         add_sphere_bm(bm, 0.032, 8, 6, (cx*1.08, cy*1.08, HZ + 0.20), mat_idx=1 if i % 2 == 0 else 0)
     finish_item("HAT_crown", bm, [M_GOLD, M_ACCENT], bind_mode="HEAD")
 
-    print("BUILT ALL 40 THEMED WARDROBE ITEMS (10 TOPS, 10 LOWERS, 10 FOOTWEAR, 10 HATS)!")
+    # =========================================================================
+    # E. 2 ADMIN-EXCLUSIVE MYTHIC OUTFITS (Opposite Light & Dark!)
+    #    - CLOTH_TOP_seraphim_gold : Radiant Seraphim (Glowing Multicolor Gold
+    #      Robe + Layered 3D Feathered Angelic Wings + Floating Celestial Halo)
+    #    - CLOTH_TOP_abyssal_void  : Abyssal Wraith (Tattered High-Collar Dark
+    #      Purple Shadow Mantle + Swept Jagged Shadow Wings w/ Amethyst Glow)
+    # =========================================================================
+    M_MYTH_GOLD      = make_mat("Mat_Mythic_Gold",     "#ffe066", 0.22, 0.68, emission=0.85)
+    M_MYTH_PRISM     = make_mat("Mat_Mythic_Prism",    "#fff2fa", 0.18, 0.35, emission=1.15)
+    M_MYTH_HALO      = make_mat("Mat_Mythic_Halo",     "#fff4a8", 0.14, 0.78, emission=1.95)
+    M_MYTH_VOID      = make_mat("Mat_Mythic_Void",     "#1a0b2e", 0.38, 0.32, emission=0.22)
+    M_MYTH_VOID_TRIM = make_mat("Mat_Mythic_VoidTrim", "#2e124d", 0.30, 0.58, emission=0.45)
+    M_MYTH_VOID_GLOW = make_mat("Mat_Mythic_VoidGlow", "#a855f7", 0.20, 0.20, emission=1.75)
+
+    def build_part_obj(part_name, bm, mats, bind_mode="BODY"):
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        mesh = bpy.data.meshes.new(part_name + "_Mesh")
+        bm.to_mesh(mesh)
+        bm.free()
+        for p in mesh.polygons:
+            p.use_smooth = True
+        mesh.validate(verbose=False)
+        obj = bpy.data.objects.new(part_name, mesh)
+        col_char.objects.link(obj)
+        for m in mats:
+            obj.data.materials.append(m)
+        if bind_mode == "BODY":
+            for g in body_obj.vertex_groups:
+                obj.vertex_groups.new(name=g.name)
+            dt = obj.modifiers.new("WeightTransfer", 'DATA_TRANSFER')
+            dt.object = body_obj
+            dt.use_vert_data = True
+            dt.data_types_verts = {'VGROUP_WEIGHTS'}
+            dt.vert_mapping = 'POLYINTERP_NEAREST'
+            bpy.context.view_layer.objects.active = obj
+            obj.select_set(True)
+            bpy.ops.object.modifier_apply(modifier="WeightTransfer")
+            obj.select_set(False)
+        else:
+            vg = obj.vertex_groups.new(name=bind_mode)
+            vg.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
+        return obj
+
+    def join_mythic_outfit(full_name, parts):
+        bpy.ops.object.select_all(action='DESELECT')
+        base = parts[0]
+        for o in parts:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = base
+        bpy.ops.object.join()
+        base.name = full_name
+        base.data.name = full_name + "_Mesh"
+        base.parent = arm_obj
+        am = base.modifiers.new("Armature", 'ARMATURE')
+        am.object = arm_obj
+        base.select_set(False)
+        return base
+
+    def add_sculpted_feather(bm, root_pt, tip_pt, width, thickness, bend_y, mat_idx=0, segs=6):
+        """Sculpt a graceful curved 3D tapered feather blade from root_pt to tip_pt."""
+        p0, p1 = Vector(root_pt), Vector(tip_pt)
+        span = p1 - p0
+        ln = span.length
+        if ln < 1e-4:
+            return
+        d = span.normalized()
+        back_n = Vector((0.0, 1.0, 0.0))
+        side_v = d.cross(back_n)
+        if side_v.length < 1e-4:
+            side_v = Vector((1.0, 0.0, 0.0))
+        else:
+            side_v.normalize()
+        thick_v = side_v.cross(d).normalized()
+
+        rings = []
+        for i in range(segs + 1):
+            t = i / float(segs)
+            # Graceful airfoil-like feather profile: narrow quill -> plump mid -> pointed tip
+            w_prof = math.sin(math.pow(t, 0.72) * math.pi)
+            w = max(0.005, width * (0.22 + 0.85 * w_prof)) if t < 0.99 else 0.004
+            th = max(0.004, thickness * (1.0 - t * 0.78))
+            arch = math.sin(t * math.pi) * bend_y
+            c = p0.lerp(p1, t) + thick_v * arch
+            # 4-point diamond cross-section (crisp sculpted feather ridge!)
+            v_l = bm.verts.new(c - side_v * w)
+            v_f = bm.verts.new(c - thick_v * th)
+            v_r = bm.verts.new(c + side_v * w)
+            v_b = bm.verts.new(c + thick_v * th)
+            rings.append((v_l, v_f, v_r, v_b))
+
+        for i in range(segs):
+            a, b = rings[i], rings[i + 1]
+            for k in range(4):
+                nk = (k + 1) % 4
+                f = bm.faces.new((a[k], a[nk], b[nk], b[k]))
+                f.material_index = mat_idx
+        f0 = bm.faces.new(list(reversed(rings[0]))); f0.material_index = mat_idx
+        f1 = bm.faces.new(list(rings[-1])); f1.material_index = mat_idx
+
+    # -------------------------------------------------------------------------
+    # ADMIN MYTHIC #1: RADIANT SERAPHIM (CLOTH_TOP_seraphim_gold)
+    # -------------------------------------------------------------------------
+    ser_mats = [M_MYTH_GOLD, M_MYTH_PRISM, M_MYTH_HALO]
+
+    # 1a. Celestial Draped Golden Robe + Winged Pauldrons + Chest Medallion
+    bm_ser_body = bmesh.new()
+    prof_ser = [
+        (0.355, 0.32),  # Graceful flared hem (GPU cloth-sim!)
+        (0.310, 0.44),
+        (0.278, 0.56),
+        (0.276, 0.72),
+        (0.228, 0.90),
+        (0.145, 0.94),
+    ]
+    add_lathe_bm(bm_ser_body, prof_ser, 24, mat_idx=0, scale=(1.02, 0.88, 1.0))
+    # Flared angelic sleeves with glowing prism cuffs
+    add_sleeves(bm_ser_body, 0.52, 0.118, 0.098, mat_idx=0, cuff_mat=1)
+    # Royal golden collar & front prism stole
+    add_torus_bm(bm_ser_body, 0.165, 0.032, 20, 8, (0, 0, 0.92), mat_idx=2)
+    add_box_bm(bm_ser_body, (0.11, 0.045, 0.46), (0, -0.235, 0.62), (0.06, 0, 0), mat_idx=1, bevel=0.014)
+    # Glowing radiant diamond medallion on chest
+    add_sphere_bm(bm_ser_body, 0.055, 8, 6, (0, -0.265, 0.78), scale=(0.85, 0.45, 1.25), mat_idx=2)
+    # Sculpted layered celestial shoulder pauldrons
+    for s in (-1.0, 1.0):
+        add_sphere_bm(bm_ser_body, 0.135, 14, 10, (s * 0.25, 0.0, 0.88), (0, s * -0.28, 0), scale=(1.15, 0.92, 0.65), mat_idx=2)
+        add_sphere_bm(bm_ser_body, 0.105, 12, 8,  (s * 0.30, 0.0, 0.84), (0, s * -0.40, 0), scale=(1.10, 0.85, 0.52), mat_idx=1)
+    # Glowing golden waist girdle belt
+    add_torus_bm(bm_ser_body, 0.278, 0.028, 22, 8, (0, 0, 0.57), scale=(1.02, 0.88, 1.0), mat_idx=2)
+    ser_body_obj = build_part_obj("TMP_ser_body", bm_ser_body, ser_mats, bind_mode="BODY")
+
+    # 1b. Grand Sculpted 3-Tier Angelic Feathered Wings (Wing_L & Wing_R!)
+    ser_wing_objs = []
+    for side, bname in [(-1.0, "Wing_L"), (1.0, "Wing_R")]:
+        bm_w = bmesh.new()
+        # Arched golden wing-arm spine sweeping out & up from back
+        p_sh = Vector((side * 0.08, 0.16, 0.80))
+        p_kn = Vector((side * 0.44, 0.30, 1.16))  # High graceful wing arch!
+        p_tp = Vector((side * 0.96, 0.44, 1.26))  # Outer sweeping wingtip!
+        add_tube_bm(bm_w, p_sh, p_kn, 0.042, 0.036, 10, mat_idx=2, rings_n=4)
+        add_tube_bm(bm_w, p_kn, p_tp, 0.036, 0.018, 10, mat_idx=2, rings_n=4)
+        add_sphere_bm(bm_w, 0.048, 10, 8, p_kn, mat_idx=2)
+
+        # Tier 1: 9 Long Primary Feathers fanning majestically outward & downward
+        for i in range(9):
+            u = i / 8.0
+            root = p_sh.lerp(p_kn, u * 2.0) if u < 0.5 else p_kn.lerp(p_tp, (u - 0.5) * 2.0)
+            # Outer feathers sweep widest & highest; inner feathers curve down gracefully
+            f_len = 0.50 + 0.46 * math.sin(u * math.pi * 0.82 + 0.25)
+            ang_z = -0.78 + u * 1.15   # down (-0.78 rad) to sweeping up (+0.37 rad)
+            dx = side * math.cos(ang_z) * f_len
+            dz = math.sin(ang_z) * f_len - (1.0 - u) * 0.12
+            dy = 0.10 + u * 0.14
+            tip = root + Vector((dx, dy, dz))
+            add_sculpted_feather(bm_w, root, tip, width=0.072, thickness=0.018, bend_y=0.045, mat_idx=(i % 2))
+
+        # Tier 2: 7 Lush Secondary Mid-Layer Feathers
+        for i in range(7):
+            u = (i + 0.35) / 7.0
+            root = p_sh.lerp(p_kn, min(1.0, u * 1.7)) if u < 0.58 else p_kn.lerp(p_tp, (u - 0.58) / 0.42)
+            root = root + Vector((0, -0.028, 0.015))
+            f_len = 0.34 + 0.28 * math.sin(u * math.pi * 0.85 + 0.2)
+            ang_z = -0.72 + u * 1.02
+            tip = root + Vector((side * math.cos(ang_z) * f_len, 0.06 + u * 0.09, math.sin(ang_z) * f_len - 0.08))
+            add_sculpted_feather(bm_w, root, tip, width=0.062, thickness=0.016, bend_y=0.032, mat_idx=((i + 1) % 2))
+
+        # Tier 3: 5 Upper Covert Gold Feathers hugging the wing arch
+        for i in range(5):
+            u = (i + 0.4) / 5.5
+            root = p_sh.lerp(p_kn, u) + Vector((0, -0.045, 0.025))
+            tip = root + Vector((side * (0.20 + u * 0.14), 0.03, -0.10 + u * 0.16))
+            add_sculpted_feather(bm_w, root, tip, width=0.052, thickness=0.014, bend_y=0.022, mat_idx=2)
+
+        ser_wing_objs.append(build_part_obj(f"TMP_ser_{bname}", bm_w, ser_mats, bind_mode=bname))
+
+    # 1c. Sculpted Floating Celestial Halo Ring (bound 100% to Head!)
+    bm_halo = bmesh.new()
+    HALO_Z = 1.66
+    add_torus_bm(bm_halo, 0.255, 0.024, 28, 10, (0, 0.02, HALO_Z), (-0.10, 0, 0), mat_idx=2)
+    add_torus_bm(bm_halo, 0.215, 0.010, 24, 8,  (0, 0.02, HALO_Z + 0.012), (-0.10, 0, 0), mat_idx=1)
+    # 4 Radiant star-diamond accents around the halo!
+    for k in range(4):
+        ang = k * (math.pi * 0.5)
+        hx = math.cos(ang) * 0.255
+        hy = 0.02 + math.sin(ang) * 0.255
+        add_sphere_bm(bm_halo, 0.034, 8, 6, (hx, hy, HALO_Z + 0.028), scale=(0.65, 0.65, 1.45), mat_idx=1)
+    ser_halo_obj = build_part_obj("TMP_ser_halo", bm_halo, ser_mats, bind_mode="Head")
+
+    join_mythic_outfit("CLOTH_TOP_seraphim_gold", [ser_body_obj, ser_wing_objs[0], ser_wing_objs[1], ser_halo_obj])
+
+    # -------------------------------------------------------------------------
+    # ADMIN MYTHIC #2: ABYSSAL WRAITH (CLOTH_TOP_abyssal_void)
+    # -------------------------------------------------------------------------
+    void_mats = [M_MYTH_VOID, M_MYTH_VOID_TRIM, M_MYTH_VOID_GLOW]
+
+    # 2a. Tattered High-Collar Dark-Purple Shadow Mantle + Spiked Pauldrons + Glowing Rune
+    bm_void_body = bmesh.new()
+    prof_void = [
+        (0.365, 0.30),  # Wide dramatic tattered cloak hem (GPU cloth-sim!)
+        (0.315, 0.44),
+        (0.280, 0.56),
+        (0.278, 0.72),
+        (0.232, 0.90),
+        (0.150, 0.94),
+    ]
+    add_lathe_bm(bm_void_body, prof_void, 24, mat_idx=0, scale=(1.02, 0.88, 1.0))
+    # Dark jagged sleeves with glowing violet wrist runes
+    add_sleeves(bm_void_body, 0.52, 0.118, 0.095, mat_idx=0, cuff_mat=2)
+    # Dramatic upturned arcane high collar framing the back of the neck/head!
+    for i in range(7):
+        ang = -0.35 + (i / 6.0) * (math.pi + 0.70)  # wraps around back (+Y)
+        cx = math.cos(ang) * 0.21
+        cy = math.sin(ang) * 0.20 + 0.03
+        ch = 0.18 + 0.09 * math.sin((i / 6.0) * math.pi)
+        add_box_bm(bm_void_body, (0.095, 0.028, ch), (cx, cy, 0.92 + ch * 0.42), (-0.28, 0, ang - math.pi * 0.5), mat_idx=1, bevel=0.008)
+    # Jagged spiked obsidian shoulder pauldrons with glowing amethyst cores
+    for s in (-1.0, 1.0):
+        add_sphere_bm(bm_void_body, 0.135, 10, 8, (s * 0.26, 0.0, 0.88), (0, s * -0.25, 0), scale=(1.18, 0.90, 0.62), mat_idx=1)
+        # Twin upward curved dark spikes on each shoulder!
+        add_tube_bm(bm_void_body, (s * 0.26, 0.0, 0.90), (s * 0.39, 0.03, 1.09), 0.042, 0.008, 6, mat_idx=1, rings_n=3)
+        add_tube_bm(bm_void_body, (s * 0.31, 0.02, 0.86), (s * 0.44, 0.05, 0.97), 0.030, 0.006, 6, mat_idx=2, rings_n=3)
+    # Glowing amethyst void chest sigil & dark shadow waist sash
+    add_torus_bm(bm_void_body, 0.282, 0.028, 20, 8, (0, 0, 0.57), scale=(1.02, 0.88, 1.0), mat_idx=1)
+    add_sphere_bm(bm_void_body, 0.052, 6, 4, (0, -0.262, 0.77), scale=(0.75, 0.40, 1.35), mat_idx=2)
+    # Tattered lower shadow strips hanging around the hem (kept snug near robe hem so lotus/sit never stretches!)
+    for k in range(8):
+        ang = k * (2.0 * math.pi / 8.0) + 0.2
+        rx, ry = math.cos(ang) * 0.35, math.sin(ang) * 0.31
+        add_tube_bm(bm_void_body, (rx, ry, 0.36), (rx * 1.05, ry * 1.05, 0.27 - (k % 2) * 0.025), 0.038, 0.008, 5, mat_idx=(2 if k % 3 == 0 else 0), rings_n=2)
+    void_body_obj = build_part_obj("TMP_void_body", bm_void_body, void_mats, bind_mode="BODY")
+
+    # 2b. Grand Sculpted Jagged Dark-Purple Shadow Wings (Wing_L & Wing_R!)
+    void_wing_objs = []
+    for side, bname in [(-1.0, "Wing_L"), (1.0, "Wing_R")]:
+        bm_vw = bmesh.new()
+        p_sh = Vector((side * 0.08, 0.16, 0.80))
+        p_kn = Vector((side * 0.46, 0.28, 1.24))   # Dramatic sharp high apex!
+        p_cl = Vector((side * 0.50, 0.20, 1.39))   # Curved obsidian wing-claw spike!
+        p_tp = Vector((side * 1.08, 0.42, 1.32))   # Sweeping outer jagged tip!
+
+        # Main dark-bone wing arms & apex claw
+        add_tube_bm(bm_vw, p_sh, p_kn, 0.040, 0.032, 8, mat_idx=1, rings_n=4)
+        add_tube_bm(bm_vw, p_kn, p_tp, 0.032, 0.012, 8, mat_idx=1, rings_n=4)
+        add_tube_bm(bm_vw, p_kn, p_cl, 0.028, 0.006, 6, mat_idx=2, rings_n=3)
+
+        # 4 Sweeping curved wing finger-ribs radiating from knuckle
+        ribs = [
+            (p_kn, p_tp),
+            (p_kn, Vector((side * 0.96, 0.44, 0.94))),
+            (p_kn, Vector((side * 0.74, 0.38, 0.62))),
+            (p_kn, Vector((side * 0.44, 0.30, 0.44))),
+            (p_sh, Vector((side * 0.18, 0.24, 0.42))),
+        ]
+        for r0, r1 in ribs[1:]:
+            add_tube_bm(bm_vw, r0, r1, 0.022, 0.008, 6, mat_idx=1, rings_n=4)
+            # Glowing amethyst needle tip at end of every wing rib!
+            d_tip = (r1 - r0).normalized()
+            add_tube_bm(bm_vw, r1, r1 + d_tip * 0.10, 0.010, 0.002, 5, mat_idx=2, rings_n=2)
+
+        # Sculpted 3D webbed shadow membranes stretched between consecutive ribs!
+        for ri in range(len(ribs) - 1):
+            a0, a1 = ribs[ri]
+            b0, b1 = ribs[ri + 1]
+            # Build scalloped curved membrane with thickness (front & back faces)
+            steps = 4
+            front_v = []
+            back_v = []
+            thick = Vector((0.0, 0.014, 0.0))
+            for s_i in range(steps + 1):
+                t = s_i / float(steps)
+                # Scalloped inward curve on outer edge between wingtips!
+                p_a = a0.lerp(a1, t)
+                p_b = b0.lerp(b1, t)
+                mid = p_a.lerp(p_b, 0.5)
+                if s_i == steps:
+                    # Scallop inward toward wing knuckle for iconic bat/wraith silhouette!
+                    mid = mid.lerp(p_kn, 0.24)
+                elif s_i == steps - 1:
+                    mid = mid.lerp(p_kn, 0.08)
+                row_f = [bm_vw.verts.new(p_a - thick), bm_vw.verts.new(mid - thick * 1.15), bm_vw.verts.new(p_b - thick)]
+                row_b = [bm_vw.verts.new(p_a + thick), bm_vw.verts.new(mid + thick * 1.15), bm_vw.verts.new(p_b + thick)]
+                front_v.append(row_f)
+                back_v.append(row_b)
+
+            for s_i in range(steps):
+                is_edge = (s_i == steps - 1)
+                mat_f = 2 if is_edge else 0
+                for j in range(2):
+                    f1 = bm_vw.faces.new((front_v[s_i][j], front_v[s_i][j+1], front_v[s_i+1][j+1], front_v[s_i+1][j]))
+                    f1.material_index = mat_f
+                    f2 = bm_vw.faces.new((back_v[s_i][j+1], back_v[s_i][j], back_v[s_i+1][j], back_v[s_i+1][j+1]))
+                    f2.material_index = mat_f
+            # Close outer scalloped rim
+            for j in range(2):
+                fr = bm_vw.faces.new((front_v[-1][j], front_v[-1][j+1], back_v[-1][j+1], back_v[-1][j]))
+                fr.material_index = 2
+
+        void_wing_objs.append(build_part_obj(f"TMP_void_{bname}", bm_vw, void_mats, bind_mode=bname))
+
+    join_mythic_outfit("CLOTH_TOP_abyssal_void", [void_body_obj, void_wing_objs[0], void_wing_objs[1]])
+
+    # -------------------------------------------------------------------------
+    # ADMIN MYTHIC LOWERS (2): Seraphim Legplates & Abyssal Shadow Tassets
+    # -------------------------------------------------------------------------
+    # 1. Radiant Seraphim Legplates (CLOTH_LOW_seraphim_greaves)
+    bm = bmesh.new()
+    # Ornate golden pelvis & celestial hip skirt-tassets
+    add_lathe_bm(bm, [(0.258, 0.42), (0.270, 0.50), (0.262, 0.56)], 22, mat_idx=0, scale=(1.0, 0.86, 1.0))
+    add_torus_bm(bm, 0.268, 0.028, 22, 8, (0, 0, 0.55), scale=(1.0, 0.86, 1.0), mat_idx=2)
+    # Front prism waist tabard & glowing side hip plates
+    add_box_bm(bm, (0.11, 0.036, 0.22), (0, -0.232, 0.43), (0.12, 0, 0), mat_idx=1, bevel=0.012)
+    for s in (-1.0, 1.0):
+        # Golden armored legs
+        add_tube_bm(bm, (s*0.142, 0, 0.46), (s*0.148, 0, 0.10), 0.116, 0.096, 14, mat_idx=0, rings_n=6)
+        # Sculpted glowing prism knee guard + mini wing-fins on knees!
+        add_sphere_bm(bm, 0.068, 10, 8, (s*0.146, -0.075, 0.23), scale=(0.95, 0.60, 1.25), mat_idx=2)
+        add_sculpted_feather(bm, (s*0.21, 0.0, 0.23), (s*0.33, 0.06, 0.30), 0.038, 0.012, 0.015, mat_idx=1, segs=4)
+        # Flowing golden hip tasset plates
+        add_box_bm(bm, (0.045, 0.17, 0.22), (s*0.255, 0.0, 0.44), (0, s*-0.22, 0), mat_idx=2, bevel=0.012)
+    finish_item("LOW_seraphim_greaves", bm, ser_mats, cloth_sim=True)
+
+    # 2. Abyssal Wraith Shadow Tassets (CLOTH_LOW_abyssal_greaves)
+    bm = bmesh.new()
+    add_lathe_bm(bm, [(0.262, 0.42), (0.272, 0.50), (0.264, 0.56)], 22, mat_idx=0, scale=(1.0, 0.86, 1.0))
+    add_torus_bm(bm, 0.270, 0.028, 20, 8, (0, 0, 0.55), scale=(1.0, 0.86, 1.0), mat_idx=1)
+    # Glowing amethyst belt buckle & tattered dark front drape
+    add_sphere_bm(bm, 0.045, 6, 4, (0, -0.245, 0.54), scale=(0.85, 0.45, 1.25), mat_idx=2)
+    add_box_bm(bm, (0.10, 0.032, 0.22), (0, -0.232, 0.42), (0.14, 0, 0), mat_idx=0, bevel=0.008)
+    for s in (-1.0, 1.0):
+        # Dark obsidian armored legs with glowing violet side-stripes
+        add_tube_bm(bm, (s*0.142, 0, 0.46), (s*0.148, 0, 0.10), 0.118, 0.098, 14, mat_idx=0, rings_n=6)
+        # Jagged obsidian knee spike with glowing amethyst tip
+        add_tube_bm(bm, (s*0.146, -0.070, 0.23), (s*0.155, -0.165, 0.28), 0.040, 0.006, 6, mat_idx=2, rings_n=3)
+        # Pointed obsidian side tasset plates
+        add_box_bm(bm, (0.042, 0.18, 0.23), (s*0.260, 0.0, 0.44), (0, s*-0.24, 0), mat_idx=1, bevel=0.008)
+        add_tube_bm(bm, (s*0.265, 0.0, 0.35), (s*0.310, 0.02, 0.26), 0.026, 0.005, 5, mat_idx=2, rings_n=2)
+    finish_item("LOW_abyssal_greaves", bm, void_mats, cloth_sim=True)
+
+    # -------------------------------------------------------------------------
+    # ADMIN MYTHIC SHOES (2): Winged Seraphim Boots & Abyssal Wraith Boots
+    # -------------------------------------------------------------------------
+    # 1. Winged Seraphim Boots (SHOE_seraphim_boots)
+    bm = bmesh.new()
+    for s in (-1.0, 1.0):
+        # Sleek golden armored boot + glowing prism sole + ankle collar
+        add_sphere_bm(bm, 0.098, 14, 10, (s*0.148, -0.068, 0.062), scale=(1.04, 1.62, 0.68), mat_idx=0)
+        add_tube_bm(bm, (s*0.148, 0.0, 0.06), (s*0.148, 0.0, 0.21), 0.098, 0.104, 14, mat_idx=0, rings_n=3)
+        add_torus_bm(bm, 0.104, 0.020, 14, 6, (s*0.148, 0.0, 0.21), mat_idx=2)
+        add_box_bm(bm, (0.185, 0.30, 0.024), (s*0.148, -0.068, 0.015), mat_idx=1, bevel=0.008)
+        # Sculpted mini celestial wings on outer ankles!
+        add_sculpted_feather(bm, (s*0.23, 0.02, 0.14), (s*0.36, 0.16, 0.24), 0.044, 0.012, 0.018, mat_idx=1, segs=4)
+        add_sculpted_feather(bm, (s*0.23, 0.02, 0.11), (s*0.34, 0.15, 0.16), 0.038, 0.010, 0.014, mat_idx=2, segs=4)
+    finish_item("SHOE_seraphim_boots", bm, ser_mats)
+
+    # 2. Abyssal Wraith Boots (SHOE_abyssal_boots)
+    bm = bmesh.new()
+    for s in (-1.0, 1.0):
+        # Dark obsidian armored boot + glowing amethyst sole & cuff
+        add_sphere_bm(bm, 0.100, 14, 10, (s*0.148, -0.068, 0.062), scale=(1.06, 1.65, 0.70), mat_idx=0)
+        add_tube_bm(bm, (s*0.148, 0.0, 0.06), (s*0.148, 0.0, 0.22), 0.100, 0.106, 14, mat_idx=1, rings_n=3)
+        add_torus_bm(bm, 0.106, 0.022, 14, 6, (s*0.148, 0.0, 0.22), mat_idx=2)
+        add_box_bm(bm, (0.190, 0.30, 0.024), (s*0.148, -0.068, 0.015), mat_idx=2, bevel=0.008)
+        # Glowing violet toe-claw & swept obsidian ankle spikes!
+        add_tube_bm(bm, (s*0.148, -0.195, 0.055), (s*0.148, -0.275, 0.095), 0.028, 0.005, 6, mat_idx=2, rings_n=2)
+        add_tube_bm(bm, (s*0.23, 0.01, 0.15), (s*0.34, 0.13, 0.25), 0.026, 0.005, 6, mat_idx=1, rings_n=2)
+        add_tube_bm(bm, (s*0.23, 0.02, 0.11), (s*0.32, 0.12, 0.16), 0.020, 0.004, 6, mat_idx=2, rings_n=2)
+    finish_item("SHOE_abyssal_boots", bm, void_mats)
+
+    # -------------------------------------------------------------------------
+    # ADMIN MYTHIC HATS (2): Seraphim Sun Crown & Abyssal Wraith Horns
+    # -------------------------------------------------------------------------
+    # 1. Radiant Seraphim Sun Crown (HAT_seraphim_crown)
+    bm = bmesh.new()
+    # Sculpted celestial golden diadem band + sunburst rays + twin mini temple wings!
+    add_torus_bm(bm, 0.305, 0.030, 26, 8, (0, 0.0, HZ - 0.02), (0.05, 0, 0), mat_idx=0)
+    add_torus_bm(bm, 0.295, 0.014, 24, 6, (0, 0.0, HZ + 0.02), (0.05, 0, 0), mat_idx=2)
+    # 7 Radiant sunburst spires curving upward (tallest at center front!)
+    for i in range(7):
+        u = (i - 3) / 3.0  # -1..+1 across front/sides
+        ang = -math.pi * 0.5 + u * 1.35
+        bx, by = math.cos(ang) * 0.305, math.sin(ang) * 0.305
+        h = 0.28 - abs(u) * 0.11
+        add_tube_bm(bm, (bx, by, HZ), (bx * 1.14, by * 1.14, HZ + h), 0.032, 0.005, 6, mat_idx=(2 if i % 2 == 0 else 1), rings_n=3)
+    # Glowing prism diamond centerpiece at front brow
+    add_sphere_bm(bm, 0.052, 8, 6, (0, -0.325, HZ + 0.06), scale=(0.75, 0.45, 1.35), mat_idx=1)
+    # Twin sculpted mini glowing temple wings on left/right of head!
+    for s in (-1.0, 1.0):
+        add_sculpted_feather(bm, (s*0.32, -0.02, HZ + 0.00), (s*0.56, 0.16, HZ + 0.16), 0.050, 0.012, 0.020, mat_idx=1, segs=4)
+        add_sculpted_feather(bm, (s*0.32,  0.00, HZ - 0.04), (s*0.52, 0.18, HZ + 0.04), 0.042, 0.010, 0.016, mat_idx=2, segs=4)
+    finish_item("HAT_seraphim_crown", bm, ser_mats, bind_mode="HEAD")
+
+    # 2. Abyssal Wraith Horns & Void Crown (HAT_abyssal_horns)
+    bm = bmesh.new()
+    # Jagged dark-obsidian circlet band
+    add_torus_bm(bm, 0.312, 0.032, 22, 8, (0, 0.0, HZ - 0.03), (0.06, 0, 0), mat_idx=1)
+    # Floating glowing amethyst crystal diamond above the forehead!
+    add_sphere_bm(bm, 0.058, 6, 4, (0, -0.32, HZ + 0.14), scale=(0.72, 0.52, 1.55), mat_idx=2)
+    # Dramatic curved sweeping dark-purple obsidian horns (multi-segment organic curve!)
+    for s in (-1.0, 1.0):
+        pts = [
+            Vector((s*0.20, -0.18, HZ + 0.00)),
+            Vector((s*0.34, -0.12, HZ + 0.12)),
+            Vector((s*0.44, -0.02, HZ + 0.28)),
+            Vector((s*0.42,  0.10, HZ + 0.44)),
+            Vector((s*0.33,  0.18, HZ + 0.56)),
+        ]
+        rads = [0.072, 0.058, 0.042, 0.024, 0.006]
+        for k in range(len(pts) - 1):
+            add_tube_bm(bm, pts[k], pts[k+1], rads[k], rads[k+1], 10, mat_idx=(2 if k == len(pts) - 2 else 0), rings_n=3)
+        # Glowing violet horn-rings around the base
+        add_torus_bm(bm, 0.064, 0.014, 12, 6, pts[0].lerp(pts[1], 0.45), (0.35, s*0.65, 0), mat_idx=2)
+        # Secondary smaller jagged crown spikes along sides
+        add_tube_bm(bm, (s*0.29, 0.06, HZ - 0.01), (s*0.38, 0.14, HZ + 0.16), 0.032, 0.005, 6, mat_idx=1, rings_n=2)
+    finish_item("HAT_abyssal_horns", bm, void_mats, bind_mode="HEAD")
+
+    print("BUILT ALL 48 THEMED WARDROBE ITEMS (40 STANDARD + 8 ADMIN MYTHIC FULL SETS)!")

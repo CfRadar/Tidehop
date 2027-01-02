@@ -31,6 +31,9 @@ struct RoomPlayer {
     PlayerMotionState motion;
     int64_t lastSeenMs = 0;
     int64_t crownUntilMs = 0;
+    std::string chatText;
+    int64_t chatUntilMs = 0;
+    uint64_t chatSeq = 0;
 };
 
 struct Room {
@@ -376,6 +379,35 @@ void WorldRoomManager::grantTempCrown(int64_t userId, int64_t durationMs) {
     g_roomCv.notify_all();
 }
 
+bool WorldRoomManager::sendRoomChat(int64_t userId, const std::string& message) {
+    std::string clean = message;
+    if (clean.size() > 120) clean = clean.substr(0, 120);
+    // Strip control chars
+    for (char& ch : clean) {
+        if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+    }
+    size_t a = clean.find_first_not_of(' ');
+    if (a == std::string::npos) return false;
+    size_t b = clean.find_last_not_of(' ');
+    clean = clean.substr(a, b - a + 1);
+
+    std::lock_guard<std::mutex> lock(g_roomMutex);
+    auto uit = g_userToRoom.find(userId);
+    if (uit == g_userToRoom.end()) return false;
+    auto rit = g_rooms.find(uit->second);
+    if (rit == g_rooms.end()) return false;
+    auto pit = rit->second.players.find(userId);
+    if (pit == rit->second.players.end()) return false;
+
+    pit->second.chatText = clean;
+    pit->second.chatUntilMs = nowMs() + 7000; // 7 seconds floating above head!
+    pit->second.chatSeq++;
+    pit->second.lastSeenMs = nowMs();
+    rit->second.version++;
+    g_roomCv.notify_all();
+    return true;
+}
+
 RoomInfo WorldRoomManager::getUserRoomInfo(int64_t userId, const std::string& accountRole) {
     std::lock_guard<std::mutex> lock(g_roomMutex);
     pruneStaleLocked();
@@ -458,6 +490,9 @@ std::string WorldRoomManager::serializeRoomSnapshot(int64_t viewerUserId, uint64
             << "\"sid\":\"" << np::escapeJsonString(m.seatId) << "\","
             << "\"fl\":" << (m.flying ? "true" : "false") << ","
             << "\"cr\":" << (rp.crownUntilMs > srvNow ? "true" : "false") << ","
+            << "\"em\":\"" << np::escapeJsonString(m.emote) << "\","
+            << "\"ch\":\"" << (rp.chatUntilMs > srvNow ? np::escapeJsonString(rp.chatText) : "") << "\","
+            << "\"chs\":" << rp.chatSeq << ","
             << "\"avatar\":{"
                 << "\"skinColor\":\"" << np::escapeJsonString(a.skinColor) << "\","
                 << "\"outfitType\":\"" << np::escapeJsonString(a.outfitType) << "\","

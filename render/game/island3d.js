@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS } from '/game/avatar.js?v=17';
+import { createCharacterRig, updateCharacterRig, AVATAR_CATALOG, FACE_EXPRESSIONS, EMOTE_CATALOG, ADMIN_MYTHIC_OUTFITS, ADMIN_MYTHIC_SETS } from '/game/avatar.js?v=20';
 import { createTableGames3D } from '/game/table_games_3d.js?v=4';
+import { tidehopAudio } from '/game/audio.js?v=1';
 
-export { AVATAR_CATALOG, FACE_EXPRESSIONS };
+export { AVATAR_CATALOG, FACE_EXPRESSIONS, EMOTE_CATALOG, ADMIN_MYTHIC_OUTFITS, ADMIN_MYTHIC_SETS, tidehopAudio };
 
 // Smooth 24-hour keyframe table for real-time cozy day/night cycle
 const DAY_KEYFRAMES = [
@@ -645,6 +646,88 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         return sp;
     }
 
+    // Roblox-style crisp rounded 3D speech bubble floating cleanly above a player's head!
+    function createChatBubbleSprite(text) {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 160;
+        const ctx = c.getContext('2d');
+        ctx.font = '700 28px "Segoe UI", system-ui, sans-serif';
+
+        // Word wrap into at most 2 crisp lines
+        const words = (text || '').trim().split(/\s+/);
+        const lines = [];
+        let cur = '';
+        for (const w of words) {
+            const test = cur ? (cur + ' ' + w) : w;
+            if (ctx.measureText(test).width > 430 && cur) {
+                lines.push(cur);
+                cur = w;
+                if (lines.length >= 2) break;
+            } else {
+                cur = test;
+            }
+        }
+        if (cur && lines.length < 2) lines.push(cur);
+        if (lines.length === 0) lines.push('...');
+
+        const maxW = Math.min(464, Math.max(120, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 48));
+        const boxH = lines.length === 1 ? 66 : 102;
+        const bx = (512 - maxW) * 0.5;
+        const by = 132 - boxH;
+
+        ctx.fillStyle = 'rgba(255, 252, 247, 0.96)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, maxW, boxH, 24);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(47, 36, 28, 0.24)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Cute speech-bubble pointer tail
+        ctx.beginPath();
+        ctx.moveTo(242, by + boxH - 2);
+        ctx.lineTo(256, by + boxH + 18);
+        ctx.lineTo(270, by + boxH - 2);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(255, 252, 247, 0.96)';
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#231e1a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (lines.length === 1) {
+            ctx.fillText(lines[0], 256, by + boxH * 0.5 + 1, maxW - 32);
+        } else {
+            ctx.fillText(lines[0], 256, by + 34, maxW - 32);
+            ctx.fillText(lines[1], 256, by + 70, maxW - 32);
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+        const sp = new THREE.Sprite(mat);
+        sp.scale.set(2.45, 0.77, 1);
+        sp.position.set(0, 2.38, 0);
+        return sp;
+    }
+
+    let localChatSprite = null;
+    let localChatTimer = null;
+    function showLocalChatBubble(text) {
+        if (localChatSprite) {
+            avatar.group.remove(localChatSprite);
+            localChatSprite.material.map?.dispose();
+            localChatSprite.material.dispose();
+            localChatSprite = null;
+        }
+        clearTimeout(localChatTimer);
+        if (!text) return;
+        localChatSprite = createChatBubbleSprite(text);
+        avatar.group.add(localChatSprite);
+        localChatTimer = setTimeout(() => showLocalChatBubble(''), 7000);
+    }
+
     const _interpPos = new THREE.Vector3();
     let serverClockOffset = null;   // estimated (serverMs - performance.now())
     let adaptiveInterpDelay = 62;   // ms: auto-tunes 52..95ms based on real jitter!
@@ -715,6 +798,9 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     snapshots: [snapEntry],
                     avgGapMs: 36,
                     walkPhase: 0,
+                    chatSprite: null,
+                    lastChatText: '',
+                    lastChatSeq: 0,
                     state: p
                 };
                 remotePlayers.set(p.id, rp);
@@ -747,6 +833,27 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                         rp.rig.group.add(rp.tag);
                     }
                 }
+                // Roblox-style 3D head speech bubble sync for remote players!
+                const chatTxt = p.ch || '';
+                const chatSeq = p.chs || 0;
+                if (chatTxt !== rp.lastChatText || chatSeq !== rp.lastChatSeq) {
+                    const isNewMsg = Boolean(chatTxt) && (chatSeq !== rp.lastChatSeq);
+                    rp.lastChatText = chatTxt;
+                    rp.lastChatSeq = chatSeq;
+                    if (rp.chatSprite) {
+                        rp.rig.group.remove(rp.chatSprite);
+                        rp.chatSprite.material.map?.dispose();
+                        rp.chatSprite.material.dispose();
+                        rp.chatSprite = null;
+                    }
+                    if (chatTxt) {
+                        rp.chatSprite = createChatBubbleSprite(chatTxt);
+                        rp.rig.group.add(rp.chatSprite);
+                        if (isNewMsg && callbacks.onChatMessage) {
+                            callbacks.onChatMessage(rp.displayName, chatTxt);
+                        }
+                    }
+                }
             }
         }
         for (const [uid, rp] of remotePlayers.entries()) {
@@ -755,6 +862,10 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 if (rp.tag && rp.tag.material) {
                     rp.tag.material.map?.dispose();
                     rp.tag.material.dispose();
+                }
+                if (rp.chatSprite && rp.chatSprite.material) {
+                    rp.chatSprite.material.map?.dispose();
+                    rp.chatSprite.material.dispose();
                 }
                 remotePlayers.delete(uid);
             }
@@ -1118,7 +1229,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
     }
 
-    const isAdmin = Boolean(user && (user.role === 'admin' || (user.username && ['radiance', 'inferno'].includes(user.username.toLowerCase()))));
+    const isAdmin = Boolean(user && (user.role === 'admin' || (user.username && ['radiance', 'inferno', 'nigga'].includes(user.username.toLowerCase()))));
 
     function applyServerTimeMode(modeKey) {
         if (!modeKey) return;
@@ -1168,8 +1279,36 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         coyoteTimer: 0,
         walkPhase: 0,
         squash: 1.0,
-        seatedAt: null
+        seatedAt: null,
+        emote: ''
     };
+
+    function playEmote(emoteId) {
+        if (player.seatedAt) {
+            player.seatedAt = null;
+            notifySeatChange();
+        }
+        player.emote = (player.emote === emoteId) ? '' : (emoteId || '');
+        if (player.emote) tidehopAudio.playEmote(player.emote);
+        if (callbacks.onToast && player.emote) {
+            const found = EMOTE_CATALOG.find((e) => e.id === player.emote);
+            if (found) callbacks.onToast(found.emoji + ' ' + found.label);
+        }
+    }
+
+    async function sendChat(text) {
+        const clean = (text || '').trim().slice(0, 120);
+        if (!clean) return;
+        showLocalChatBubble(clean);
+        if (callbacks.onChatMessage) callbacks.onChatMessage((user && user.displayName) || 'You', clean);
+        try {
+            await fetch('/api/world/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: clean })
+            });
+        } catch (_) {}
+    }
 
     const camState = {
         mode: 'third',
@@ -1179,6 +1318,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         dragging: false,
         lastX: 0,
         lastY: 0,
+        wardrobePreview: false,
+        prevModeBeforeWardrobe: 'third',
         currentPos: new THREE.Vector3(0, 4, 16),
         currentLook: new THREE.Vector3(0, 1.2, 8.5)
     };
@@ -1237,8 +1378,10 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         if (tableGames3D.triggerCenterAimAction()) return;
 
         if (player.seatedAt) {
+            const prevKind = player.seatedAt.seatKind || 'bench';
             player.seatedAt = null;
             player.pos.y += 0.2;
+            tidehopAudio.playSit(prevKind, true);
             notifySeatChange();
             if (callbacks.onToast) callbacks.onToast('Stood up');
             return;
@@ -1252,6 +1395,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             }
             player.seatedAt = nearestInteractable;
             player.velY = 0;
+            tidehopAudio.playSit(nearestInteractable.seatKind || 'bench', false);
             if (nearestInteractable.seatKind === 'skribble') {
                 camState.yaw = nearestInteractable.rotY;
                 camState.pitch = -0.06;
@@ -1288,6 +1432,11 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         else if (e.code === 'KeyE') handleInteract();
         else if (e.code === 'KeyG') {
             if (!e.repeat && callbacks.onToggleFaceWheel) callbacks.onToggleFaceWheel();
+        } else if (e.code === 'KeyB') {
+            if (!e.repeat && callbacks.onToggleEmoteWheel) callbacks.onToggleEmoteWheel();
+        } else if (e.code === 'Enter') {
+            e.preventDefault();
+            if (!e.repeat && callbacks.onOpenChat) callbacks.onOpenChat();
         } else if (e.code === 'KeyF' && isAdmin) {
             toggleFlyMode();
         } else if (e.code === 'KeyT' && isAdmin) {
@@ -1305,7 +1454,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     function onMouseDown(e) {
         if (e.button === 0 || e.button === 2) {
             camState.dragging = true; camState.lastX = e.clientX; camState.lastY = e.clientY;
-            if (camState.mode === 'first' && document.pointerLockElement !== dom) dom.requestPointerLock?.();
+            if (!camState.wardrobePreview && camState.mode === 'first' && document.pointerLockElement !== dom) dom.requestPointerLock?.();
         }
     }
     function onMouseUp() { camState.dragging = false; }
@@ -1315,13 +1464,21 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         const dx = locked ? e.movementX : (e.clientX - camState.lastX);
         const dy = locked ? e.movementY : (e.clientY - camState.lastY);
         camState.lastX = e.clientX; camState.lastY = e.clientY;
+        if (camState.wardrobePreview) {
+            // Drag left/right spins the character 360° smoothly right in front of the camera!
+            player.yaw += dx * 0.0085;
+            camState.pitch = Math.max(-0.18, Math.min(0.65, camState.pitch + dy * 0.004));
+            return;
+        }
         camState.yaw -= dx * 0.0052;
         camState.pitch += dy * 0.0045;
         camState.pitch = Math.max(camState.mode === 'first' ? -1.15 : -0.18, Math.min(1.18, camState.pitch));
     }
     function onWheel(e) {
         if (camState.mode !== 'third') return;
-        camState.distance = Math.max(3.8, Math.min(18.0, camState.distance + e.deltaY * 0.006));
+        const minD = camState.wardrobePreview ? 2.2 : 3.8;
+        const maxD = camState.wardrobePreview ? 6.0 : 18.0;
+        camState.distance = Math.max(minD, Math.min(maxD, camState.distance + e.deltaY * 0.005));
     }
     function onContextMenu(e) { e.preventDefault(); }
     function onResize() {
@@ -1363,9 +1520,14 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 const dy = tc.clientY - prev.y;
                 prev.x = tc.clientX;
                 prev.y = tc.clientY;
-                camState.yaw -= dx * 0.0065;
-                camState.pitch += dy * 0.0052;
-                camState.pitch = Math.max(camState.mode === 'first' ? -1.15 : -0.18, Math.min(1.18, camState.pitch));
+                if (camState.wardrobePreview) {
+                    player.yaw += dx * 0.010;
+                    camState.pitch = Math.max(-0.18, Math.min(0.65, camState.pitch + dy * 0.0045));
+                } else {
+                    camState.yaw -= dx * 0.0065;
+                    camState.pitch += dy * 0.0052;
+                    camState.pitch = Math.max(camState.mode === 'first' ? -1.15 : -0.18, Math.min(1.18, camState.pitch));
+                }
             }
         } else if (canvasTouches.size >= 2) {
             for (let i = 0; i < e.changedTouches.length; i++) {
@@ -1377,7 +1539,9 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
             if (pinchLastDist > 0 && camState.mode === 'third') {
                 const delta = pinchLastDist - dist;
-                camState.distance = Math.max(3.8, Math.min(18.0, camState.distance + delta * 0.025));
+                const minD = camState.wardrobePreview ? 2.2 : 3.8;
+                const maxD = camState.wardrobePreview ? 6.0 : 18.0;
+                camState.distance = Math.max(minD, Math.min(maxD, camState.distance + delta * 0.020));
             }
             pinchLastDist = dist;
         }
@@ -1410,10 +1574,23 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
     const _desiredPos = new THREE.Vector3();
     const _lookDir = new THREE.Vector3();
 
-    // Cached ground raycast (0 ms CPU when standing still or sitting!)
+    // Cached ground raycast + terrain surface detection (0 ms extra CPU!)
     let cachedGroundY = 0.0;
+    let cachedSurface = 'grass';
     let lastGroundX = 9999;
     let lastGroundZ = 9999;
+    function classifySurface(hit) {
+        if (!hit || !hit.object) return 'grass';
+        const mats = hit.object.material;
+        const m = Array.isArray(mats)
+            ? (hit.face ? mats[hit.face.materialIndex] : mats[0])
+            : mats;
+        const nm = (m && m.name ? m.name : '').toLowerCase();
+        if (nm.includes('sand')) return 'sand';
+        if (nm.includes('wood')) return 'wood';
+        if (nm.includes('stone') || nm.includes('cliff') || nm.includes('statue')) return 'stone';
+        return 'grass';
+    }
     function sampleGroundY(x, z, refY, force = false) {
         if (walkableMeshes.length === 0) return 0.0;
         if (!force && Math.abs(x - lastGroundX) < 0.015 && Math.abs(z - lastGroundZ) < 0.015) {
@@ -1425,6 +1602,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         const hits = raycaster.intersectObjects(walkableMeshes, false);
         if (hits.length > 0) {
             cachedGroundY = hits[0].point.y;
+            cachedSurface = classifySurface(hits[0]);
             lastGroundX = x;
             lastGroundZ = z;
             return cachedGroundY;
@@ -1686,8 +1864,14 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         const flyDownHeld = Boolean(keys['KeyQ'] || keys['KeyC'] || virtualInput.flyDown);
         const isJogging = Boolean(keys['ShiftLeft'] || keys['ShiftRight'] || joyMag > 0.80);
 
+        // Moving or jumping smoothly cancels any active emote!
+        if (player.emote && (Math.hypot(moveX, moveZ) > 0.15 || jumpHeld || player.flying || player.seatedAt)) {
+            player.emote = '';
+        }
+
         // Pressing WASD or pushing joystick while seated smoothly stands you up!
         if (player.seatedAt && (Math.hypot(moveX, moveZ) > 0.25)) {
+            tidehopAudio.playSit(player.seatedAt.seatKind || 'bench', true);
             player.seatedAt = null;
             notifySeatChange();
         }
@@ -1758,6 +1942,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 player.onGround = false;
                 player.coyoteTimer = 0;
                 player.squash = 1.18;
+                if (player.inWater) tidehopAudio.playWaterSplash(false);
+                else tidehopAudio.playJump();
             }
 
             player.velY -= 18.5 * dt;
@@ -1767,14 +1953,21 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             const floorY = (groundY !== null) ? groundY : 0.0;
 
             const distPond = Math.hypot(player.pos.x - pondCenter.x, player.pos.z - pondCenter.z);
+            const prevInWater = player.inWater;
             const inPondWater = (distPond < POND_RADIUS - 0.3 && floorY < POND_Y - 0.12);
             const inOceanWater = (floorY < OCEAN_Y + 0.02);
             player.inWater = inPondWater || inOceanWater;
+            if (player.inWater && !prevInWater) {
+                tidehopAudio.playWaterSplash(true);
+            }
             const waterSurfaceY = inPondWater ? POND_Y : OCEAN_Y;
 
             const effectiveFloor = player.inWater ? Math.max(floorY, waterSurfaceY - 0.62) : floorY;
             if (player.pos.y <= effectiveFloor + 0.06 && player.velY <= 0) {
-                if (!player.onGround && player.velY < -3.0) player.squash = 0.84;
+                if (!player.onGround && player.velY < -3.0) {
+                    player.squash = 0.84;
+                    tidehopAudio.playFootstep(player.inWater ? 'water' : cachedSurface, false, true);
+                }
                 // Smoothly climb stairs/steps with zero jarring pop!
                 player.pos.y += (effectiveFloor - player.pos.y) * Math.min(1, dt * 22);
                 player.velY = 0;
@@ -1806,8 +1999,21 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         avatar.bodyVis.scale.set(1.0 / Math.sqrt(player.squash), player.squash, 1.0 / Math.sqrt(player.squash));
 
         if (!player.seatedAt && isMoving && player.onGround) {
+            const prevStep = Math.floor(player.walkPhase / Math.PI);
             player.walkPhase += dt * (isJogging ? 13.5 : 9.2);
+            const nextStep = Math.floor(player.walkPhase / Math.PI);
+            if (player.inWater) {
+                tidehopAudio.playSwimStroke();
+            } else if (nextStep !== prevStep) {
+                tidehopAudio.playFootstep(cachedSurface, isJogging, false);
+            }
         }
+        // Update dynamic island breeze & ocean surf ambience smoothly
+        tidehopAudio.updateAmbience({
+            height: player.pos.y,
+            nearWater: player.inWater || player.pos.y < 1.3,
+            nightFactor: (typeof nightFactor === 'number') ? nightFactor : 0
+        });
         // Compute relative camera look direction so head & upper spine naturally track where you look!
         let lookRelYaw = camState.yaw - player.yaw;
         while (lookRelYaw > Math.PI) lookRelYaw -= Math.PI * 2;
@@ -1822,24 +2028,40 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
             seated: Boolean(player.seatedAt),
             seatKind: player.seatedAt ? (player.seatedAt.seatKind || 'bench') : null,
             flying: player.flying,
+            emote: player.emote,
             walkPhase: player.walkPhase,
             velY: player.velY,
             lookYaw: lookRelYaw,
             lookPitch: lookRelPitch
         }, dt, t);
 
-        // --- Smooth, Razor-Responsive Dual Camera ---
+        // --- Smooth, Razor-Responsive Dual Camera (with Wardrobe Left-Framing!) ---
         if (camState.mode === 'third') {
-            _targetLook.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+            _targetLook.set(player.pos.x, player.pos.y + (camState.wardrobePreview ? 1.02 : 1.25), player.pos.z);
             const horizDist = Math.cos(camState.pitch) * camState.distance;
             const vertDist  = Math.sin(camState.pitch) * camState.distance;
+            let sideShift = 0.0;
+            if (camState.wardrobePreview) {
+                const isPortraitPhone = (window.innerWidth <= 560 && window.innerHeight > window.innerWidth);
+                if (isPortraitPhone) {
+                    // Portrait phone: bottom sheet covers bottom 46%, shift look down so character sits in top half!
+                    _targetLook.y -= 0.48;
+                } else {
+                    // PC & landscape phone: Wardrobe drawer is on RIGHT, shift look right so character stands clearly on LEFT!
+                    sideShift = camState.distance * 0.25;
+                }
+            }
+            const rightX = Math.cos(camState.yaw);
+            const rightZ = -Math.sin(camState.yaw);
+            _targetLook.x += rightX * sideShift;
+            _targetLook.z += rightZ * sideShift;
             _desiredPos.set(
                 _targetLook.x + Math.sin(camState.yaw) * horizDist,
-                Math.max(_targetLook.y + vertDist, player.pos.y + 0.6),
+                Math.max(_targetLook.y + vertDist, player.pos.y + 0.55),
                 _targetLook.z + Math.cos(camState.yaw) * horizDist
             );
-            camState.currentPos.lerp(_desiredPos, 1.0 - Math.exp(-26.0 * dt));
-            camState.currentLook.lerp(_targetLook, 1.0 - Math.exp(-30.0 * dt));
+            camState.currentPos.lerp(_desiredPos, 1.0 - Math.exp(-20.0 * dt));
+            camState.currentLook.lerp(_targetLook, 1.0 - Math.exp(-24.0 * dt));
             camera.position.copy(camState.currentPos);
             camera.lookAt(camState.currentLook);
         } else {
@@ -1936,7 +2158,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                     st: seatedNow,
                     sk: player.seatedAt ? (player.seatedAt.seatKind || 'bench') : '',
                     sid: player.seatedAt ? (player.seatedAt.id || '') : '',
-                    fl: player.flying
+                    fl: player.flying,
+                    em: player.emote || ''
                 })
             }).catch(() => {}).finally(() => { mpInFlightCount = Math.max(0, mpInFlightCount - 1); });
         }
@@ -2045,6 +2268,7 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
                 seated: Boolean(st.st),
                 seatKind: st.sk || 'bench',
                 flying: Boolean(st.fl),
+                emote: st.em || '',
                 walkPhase: rp.walkPhase,
                 velY: interpVelY,
                 lookYaw: interpLookYaw,
@@ -2069,13 +2293,17 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
 
     function focusAvatarPreview(active) {
         if (active) {
+            camState.prevModeBeforeWardrobe = camState.mode;
             if (camState.mode === 'first') setCameraMode('third');
-            camState.distance = 3.9;
-            camState.pitch = 0.16;
-            camState.yaw = player.yaw + Math.PI + 0.35;
+            camState.wardrobePreview = true;
+            camState.distance = 3.35;
+            camState.pitch = 0.12;
+            camState.yaw = player.yaw + Math.PI;
         } else {
+            camState.wardrobePreview = false;
             camState.distance = 7.5;
             camState.pitch = 0.28;
+            if (camState.prevModeBeforeWardrobe === 'first') setCameraMode('first');
         }
     }
 
@@ -2092,6 +2320,8 @@ export function startIsland3D(mountEl, user, callbacks = {}) {
         cycleTimeMode,
         toggleFlyMode,
         setAvatar,
+        playEmote,
+        sendChat,
         setLocalCrown: (active) => { if (avatar && avatar.setTempCrown) avatar.setTempCrown(Boolean(active)); },
         focusAvatarPreview,
         joinRoom,

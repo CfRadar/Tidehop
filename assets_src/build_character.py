@@ -246,6 +246,10 @@ for side, sname in [(-1.0, "L"), (1.0, "R")]:
     b_sh = add_bone(f"Shin_{sname}",  (side*0.145, 0, 0.20), (side*0.148, 0, 0.06), parent=b_th, connected=True)
     b_ft = add_bone(f"Foot_{sname}",  (side*0.148, 0, 0.06), (side*0.148, -0.15, 0.05), parent=b_sh, connected=True)
 
+    # Wing bones for Admin Mythic outfits (deform disabled during body auto-weight, enabled after!)
+    b_wg = add_bone(f"Wing_{sname}", (side*0.08, 0.16, 0.80), (side*0.65, 0.28, 0.90), parent=b_spine, connected=False)
+    b_wg.use_deform = False
+
 bpy.ops.object.mode_set(mode='OBJECT')
 
 # =============================================================================
@@ -258,6 +262,11 @@ arm_obj.select_set(True)
 bpy.context.view_layer.objects.active = arm_obj
 bpy.ops.object.parent_set(type='ARMATURE_AUTO')
 
+# Re-enable deform on Wing_L / Wing_R now that Peak_Body is cleanly weighted!
+for bname in ("Wing_L", "Wing_R"):
+    if bname in arm_data.bones:
+        arm_data.bones[bname].use_deform = True
+
 # Parent Head to Armature with 100% weight on Head bone (so the sphere stays perfectly round!)
 head_obj.parent = arm_obj
 vg_head = head_obj.vertex_groups.new(name="Head")
@@ -266,17 +275,23 @@ hm = head_obj.modifiers.new("Armature", 'ARMATURE')
 hm.object = arm_obj
 
 # =============================================================================
-# 4. BUILD ALL 40 AUTO-SKINNED WARDROBE ITEMS (10 TOPS, 10 LOWERS, 10 SHOES, 10 HATS)
+# 4. BUILD ALL 42 AUTO-SKINNED WARDROBE ITEMS (40 STANDARD + 2 ADMIN MYTHIC)
 # =============================================================================
 import sys
 if r"D:\ALL_USER_DATA\Imagica\assets_src" not in sys.path:
     sys.path.insert(0, r"D:\ALL_USER_DATA\Imagica\assets_src")
-import importlib, build_wardrobe
+import importlib, build_wardrobe, build_emotes
 importlib.reload(build_wardrobe)
+importlib.reload(build_emotes)
 build_wardrobe.build_all_wardrobe(col_char, arm_obj, body_obj)
 
 # =============================================================================
-# 5. SAVE .BLEND & EXPORT .GLB
+# 4B. AUTHOR ALL 8 EXPRESSIVE EMOTE ANIMATIONS ON PEAK_ARMATURE (NLA TRACKS!)
+# =============================================================================
+build_emotes.build_all_emotes(arm_obj)
+
+# =============================================================================
+# 5. SAVE .BLEND & EXPORT .GLB (WITH ALL 8 EMOTE ANIMATIONS!)
 # =============================================================================
 os.makedirs(r"D:\ALL_USER_DATA\Imagica\assets_src", exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=r"D:\ALL_USER_DATA\Imagica\assets_src\islander_character.blend")
@@ -289,7 +304,9 @@ bpy.ops.export_scene.gltf(
     use_selection=True,
     export_apply=False,
     export_skins=True,
+    export_animations=True,
+    export_nla_strips=True,
     export_extras=False,
     export_yup=True,
 )
-print("EXPORTED SEAMLESS SKINNED PEAK BASE CHARACTER SUCCESSFULLY!")
+print("EXPORTED SEAMLESS SKINNED PEAK BASE CHARACTER + 42 OUTFITS + 8 BLENDER EMOTES!")

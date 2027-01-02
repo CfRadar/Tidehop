@@ -39,6 +39,9 @@ void registerAppRoutes(np::NovaBuilder& app) {
     app.get("/game/skribble.js", [](const httplib::Request& req, httplib::Response& res) {
         np::serveStaticFile("render/game/skribble.js", "application/javascript; charset=utf-8", req, res);
     });
+    app.get("/game/audio.js", [](const httplib::Request& req, httplib::Response& res) {
+        np::serveStaticFile("render/game/audio.js", "application/javascript; charset=utf-8", req, res);
+    });
 
     // Serve 3D Blender-rendered wardrobe thumbnail PNGs (safe regex: lowercase alnum + underscore only)
     app.get(R"(/wardrobe/([a-z0-9_]+\.png))", [](const httplib::Request& req, httplib::Response& res) {

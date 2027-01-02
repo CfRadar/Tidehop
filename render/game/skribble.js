@@ -8,84 +8,27 @@ const SK_COLORS = [
     '#875229', '#d6a574', '#8fd6e1', '#f7c59f'
 ];
 
-// Crisp Minimal SVG Icons
+// Crisp High-Contrast SVG Icons (explicit size, stroke & fill so buttons never collapse!)
 const ICO = {
-    pen:     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>',
-    fill:    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"/><path d="M5 2l5 5"/><path d="M20 14c0 2.5 2 3.5 2 5a2 2 0 1 1-4 0c0-1.5 2-2.5 2-5z"/></svg>',
-    eraser:  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16a2 2 0 0 1 0-2.8l9.9-9.9a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 20"/></svg>',
-    undo:    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>',
-    trash:   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
-    volOn:   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
-    volOff:  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
-    send:    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
-    leave:   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    pen:     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg>',
+    fill:    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"/><path d="M5 2l5 5"/><path d="M20 14c0 2.5 2 3.5 2 5a2 2 0 1 1-4 0c0-1.5 2-2.5 2-5z"/></svg>',
+    eraser:  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16a2 2 0 0 1 0-2.8l9.9-9.9a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 20"/></svg>',
+    undo:    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>',
+    trash:   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
+    volOn:   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+    volOff:  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
+    send:    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
+    leave:   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
     crown:   '<svg width="18" height="18" viewBox="0 0 24 24" fill="#eab308" stroke="#854d0e" stroke-width="1.6" stroke-linejoin="round"><path d="M2 18h20l-2-11-5 4-3-6-3 6-5-4-2 11z"/></svg>',
-    check:   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+    check:   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
 };
 
-// --- Cozy Zero-Dependency Web Audio Synthesizer ---
-let audioCtx = null;
+// Route Skribble SFX cleanly through unified TidehopAudioEngine (respects right 3-line menu volume!)
 let sfxMuted = false;
-
-function getAudio() {
-    if (sfxMuted) return null;
-    if (!audioCtx) {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) audioCtx = new AC();
-    }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-    return audioCtx;
-}
-
-function playTone(freq, startOff, dur, type = 'sine', vol = 0.12) {
-    const ctx = getAudio();
-    if (!ctx) return;
-    const t0 = ctx.currentTime + startOff;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.02);
-}
-
 function playSfx(kind) {
     if (sfxMuted) return;
-    if (kind === 'correct') {
-        playTone(523.25, 0.00, 0.24, 'triangle', 0.14);
-        playTone(659.25, 0.07, 0.26, 'triangle', 0.14);
-        playTone(783.99, 0.14, 0.28, 'triangle', 0.15);
-        playTone(1046.5, 0.22, 0.42, 'sine',     0.17);
-    } else if (kind === 'otherCorrect') {
-        playTone(659.25, 0.00, 0.18, 'sine', 0.08);
-        playTone(880.00, 0.08, 0.24, 'sine', 0.08);
-    } else if (kind === 'close') {
-        playTone(440.0, 0.00, 0.10, 'triangle', 0.09);
-        playTone(493.9, 0.10, 0.14, 'triangle', 0.09);
-    } else if (kind === 'tick') {
-        playTone(880.0, 0.00, 0.04, 'sine', 0.05);
-    } else if (kind === 'wordPick') {
-        playTone(440.0, 0.00, 0.18, 'sine', 0.08);
-        playTone(554.4, 0.06, 0.22, 'sine', 0.09);
-        playTone(659.3, 0.12, 0.28, 'sine', 0.10);
-    } else if (kind === 'reveal') {
-        playTone(392.0, 0.00, 0.22, 'triangle', 0.08);
-        playTone(493.9, 0.08, 0.26, 'triangle', 0.08);
-        playTone(587.3, 0.16, 0.36, 'sine',     0.09);
-    } else if (kind === 'win') {
-        playTone(523.25, 0.00, 0.22, 'triangle', 0.14);
-        playTone(659.25, 0.10, 0.22, 'triangle', 0.14);
-        playTone(783.99, 0.20, 0.24, 'triangle', 0.15);
-        playTone(1046.5, 0.32, 0.30, 'triangle', 0.17);
-        playTone(783.99, 0.46, 0.18, 'sine',     0.13);
-        playTone(1046.5, 0.56, 0.55, 'sine',     0.18);
-    } else if (kind === 'pop') {
-        playTone(640.0, 0.00, 0.04, 'sine', 0.05);
+    if (window.__tidehopAudio) {
+        window.__tidehopAudio.playGameSfx(kind);
     }
 }
 
@@ -213,12 +156,16 @@ export function createSkribbleController({ showToast, getCanvases, onTempCrown }
             }
             .sk-btn-ghost:hover { background: rgba(35,30,26,0.12); opacity: 1; }
             .sk-icon-btn {
-                border: none; background: rgba(35,30,26,0.06); color: #4a4038;
-                width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
-                display: inline-flex; align-items: center; justify-content: center;
-                transition: background 0.12s ease, color 0.12s ease;
+                border: 1px solid rgba(35,30,26,0.12); background: rgba(35,30,26,0.07); color: #231e1a;
+                width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer;
+                display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+                line-height: 1; transition: background 0.12s ease, color 0.12s ease;
             }
-            .sk-icon-btn:hover { background: rgba(35,30,26,0.13); color: #1f1b18; }
+            .sk-icon-btn:hover { background: rgba(35,30,26,0.15); color: #1f1b18; }
+            .sk-icon-btn svg, .sk-tool-btn svg, .sk-send-btn svg {
+                width: 16px; height: 16px; flex-shrink: 0; display: block;
+                stroke: currentColor; pointer-events: none; overflow: visible;
+            }
 
             /* Refined Word Picker & Podium Modal */
             #skWordPicker, #skPodium {
@@ -283,9 +230,9 @@ export function createSkribbleController({ showToast, getCanvases, onTempCrown }
                 font-size: 0.82rem; font-weight: 600; color: #231e1a; padding: 5px 0;
             }
             .sk-send-btn {
-                width: 30px; height: 30px; border-radius: 50%; border: none;
+                width: 32px; height: 32px; padding: 0; border-radius: 50%; border: none;
                 background: #231e1a; color: #fffaf2; cursor: pointer;
-                display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+                display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1;
             }
             .sk-send-btn:hover { background: #3e6b48; }
 
@@ -329,19 +276,19 @@ export function createSkribbleController({ showToast, getCanvases, onTempCrown }
             .sk-divider { width: 1px; height: 28px; background: rgba(35,30,26,0.12); }
             .sk-sizes { display: flex; align-items: center; gap: 4px; background: rgba(35,30,26,0.05); padding: 3px; border-radius: 999px; }
             .sk-sz-btn {
-                width: 28px; height: 28px; border-radius: 50%; border: none; background: transparent;
-                color: #4a4038; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+                width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid rgba(35,30,26,0.08); background: rgba(255,255,255,0.65);
+                color: #231e1a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1;
                 transition: background 0.12s ease, color 0.12s ease;
             }
-            .sk-sz-btn.active { background: #231e1a; color: #fffaf2; }
-            .sk-tools { display: flex; align-items: center; gap: 4px; background: rgba(35,30,26,0.05); padding: 3px; border-radius: 999px; }
+            .sk-sz-btn.active { background: #231e1a; color: #fffaf2; border-color: #231e1a; }
+            .sk-tools { display: flex; align-items: center; gap: 5px; background: rgba(35,30,26,0.06); padding: 4px; border-radius: 999px; }
             .sk-tool-btn {
-                width: 30px; height: 30px; border-radius: 50%; border: none; background: transparent;
-                color: #4a4038; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+                width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 1px solid rgba(35,30,26,0.10); background: rgba(255,255,255,0.75);
+                color: #231e1a; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; line-height: 1;
                 transition: background 0.12s ease, color 0.12s ease;
             }
-            .sk-tool-btn:hover { background: rgba(35,30,26,0.09); color: #1f1b18; }
-            .sk-tool-btn.active { background: #231e1a; color: #fffaf2; }
+            .sk-tool-btn:hover { background: #ffffff; color: #1f1b18; }
+            .sk-tool-btn.active { background: #231e1a; color: #fffaf2; border-color: #231e1a; }
             .sk-hidden { display: none !important; }
         `;
         document.head.appendChild(st);
@@ -686,7 +633,7 @@ export function createSkribbleController({ showToast, getCanvases, onTempCrown }
         const [nx, ny] = canvasNormPt(e);
         if (tool === 'fill') {
             floodFillCtx(drawCtx, nx, ny, brushColor);
-            playSfx('pop');
+            playSfx('fill');
             postSk('/api/skribble/stroke', { t: 'f', x: nx, y: ny, c: brushColor });
             return;
         }
@@ -708,6 +655,7 @@ export function createSkribbleController({ showToast, getCanvases, onTempCrown }
         const [nx, ny] = canvasNormPt(e);
         const lx = currentPts[currentPts.length - 2], ly = currentPts[currentPts.length - 1];
         if (Math.hypot(nx - lx, ny - ly) < 0.004) return;
+        playSfx('draw');
         currentPts.push(nx, ny);
         drawCtx.lineTo(nx * drawCanvas.width, ny * drawCanvas.height);
         drawCtx.stroke();

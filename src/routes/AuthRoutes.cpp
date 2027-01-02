@@ -125,6 +125,16 @@ void registerAuthRoutes(np::NovaBuilder& app) {
         if (!(v = extractJsonString(req.body, "hatType")).empty())      next.hatType = v;
         if (!(v = extractJsonString(req.body, "backpackType")).empty()) next.backpackType = v;
 
+        // Enforce Admin-only Mythic Wardrobe items (Tops, Lowers, Shoes, Hats)
+        const bool usesMythic =
+            next.outfitType == "seraphim_gold"    || next.outfitType == "abyssal_void" ||
+            next.lowerType  == "seraphim_greaves" || next.lowerType  == "abyssal_greaves" ||
+            next.shoeType   == "seraphim_boots"   || next.shoeType   == "abyssal_boots" ||
+            next.hatType    == "seraphim_crown"   || next.hatType    == "abyssal_horns";
+        if (usesMythic && user->role != "admin") {
+            return np::JsonResponse(R"({"ok":false,"error":"Mythic gear is exclusive to Admins."})", 403);
+        }
+
         if (!imagica::UserAuthService::updateAvatar(user->id, next)) {
             return np::JsonResponse(R"({"ok":false,"error":"Failed to save avatar."})", 500);
         }
